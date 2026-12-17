@@ -1,0 +1,2 @@
+python/3.12-sci
+pytorch/2.6-cu124
