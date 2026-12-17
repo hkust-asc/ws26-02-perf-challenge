@@ -1,19 +1,9 @@
-# <github-handle> — LegacyFlow
+# nooobkevin — LegacyFlow
 
-- **Stack:** `pytorch/2.6-cu124` 
-- **Approach:** test submission 
+- **Stack:** `pytorch/2.6-cu124`
+- **Approach:** test submission
 - **Public benchmark (`v100_pcie`, `eval.py --suite public --trials 5`):**
-```bash
-asc02@slurm-head:~/ws26-02-perf-challenge$ cat slurm-178.out
-
-Lmod is automatically replacing "python/3.12-sci" with "pytorch/2.6-cu124".
-
-
-Currently Loaded Modules:
-  1) pytorch/2.6-cu124
-
-
-
+```text
 === Host, Slurm Allocation & GPU Info ===
 Host: slurm-cn01 | CPU: AMD Ryzen Threadripper 1950X 16-Core Processor
 Slurm alloc: CPUs=4 | Mem=8192 MiB | GPUs=1 (CUDA_VISIBLE_DEVICES=0)
@@ -22,7 +12,6 @@ NUMA: policy: default | cpubind: 0 | membind: 0 1
 name, memory.total [MiB], power.limit [W]
 Tesla V100-PCIE-32GB, 32768 MiB, 150.00 W
 === Running Public Evaluator ===
-[build] Running /home/asc02/ws26-02-perf-challenge/build.sh ...
 === Operation LegacyFlow Evaluator | solution=solution.py | suite=public ===
 Case            Shape (N,D,H,W,T)        Status     Time (ms)     MaxAbs     MaxRel
 --------------------------------------------------------------------------------------
@@ -40,5 +29,5 @@ public_bench    (1024,64,512,512,20)     PASS           13.11   9.95e-14   1.24e
 
 [PUBLIC SCORE] Median wall time on `public_bench`: 6.61 ms
 ```
-- **Notes / AI usage:** Deepseek v4.1 flash 1214 
+- **Notes / AI usage:** Deepseek v4.1 flash 1214
 
