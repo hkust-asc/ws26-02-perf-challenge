@@ -5,41 +5,19 @@
 #include <exception>
 #include <vector>
 #include "flow_math.h"
+#include "accuracy.h"
 
 #ifdef FLOW_CUDA
 const char* run_gpu(const double*, const double*, const double*, const int64_t*,
-                    int, int, int, int, int, double, double*, double*, double);
+                    int, int, int, int, int, double, double*, double*, const Accuracy&);
 #elif defined(__APPLE__)
 #include <Accelerate/Accelerate.h>
 #else
 #include <cblas.h>
 #endif
 
-namespace {
-// Reassociation can turn a near tie between large scores into a different
-// softmax. Use the scalar reference order for high dynamic range inputs.
-// By Cauchy-Schwarz, |score| <= max ||P_i||^2 * ||M||_F / sqrt(d).
-double refinement_margin(const double* p, const double* m, int n, int d) {
-    double largest = 0, metric2 = 0;
-    for (int i = 0; i < n; ++i) {
-        double norm2 = 0;
-        for (int a = 0; a < d; ++a) {
-            double x = p[size_t(i) * d + a];
-            norm2 += x * x;
-        }
-        largest = std::max(largest, norm2);
-    }
-    for (size_t i = 0; i < size_t(d) * d; ++i) metric2 += m[i] * m[i];
-    const double bound = largest * std::sqrt(metric2 / d);
-    // These are magnitude heuristics. A hot field alone does not affect scores.
-    if (largest <= 1024.0 && bound <= 4096.0) return 0;
-    // Allow for rounding on both the row maximum and the candidate score.
-    // exp(-64) is below 2e-28 even before normalization.
-    const double roundoff = 0x1p-52 * (double(d)*d + 2*d + 4) * bound;
-    return 64.0 + 2.0 * roundoff;
-}
-
 #ifndef FLOW_CUDA
+namespace {
 void ordered_energy(const double* p, const double* m, int n, int d, double* e) {
     std::vector<double> weights(n);
     const double scale = std::sqrt(double(d));
@@ -112,19 +90,24 @@ void host_field(const double* grid, const int64_t* coords, const double* energy,
         std::swap(cur, dst);
     }
 }
-#endif
 }  // namespace
+#endif
 
 extern "C" const char* flow(const double* p, const double* m, const double* grid,
                             const int64_t* coords, int n, int d, int h, int w,
                             int steps, double dt, double* out, double* energy) {
     try {
-        const double margin = refinement_margin(p, m, n, d);
+        const Accuracy accuracy(p, m, n, d);
 #ifdef FLOW_CUDA
-        return run_gpu(p, m, grid, coords, n, d, h, w, steps, dt, out, energy, margin);
+        return run_gpu(p, m, grid, coords, n, d, h, w, steps, dt, out, energy, accuracy);
 #else
-        if (margin > 0) ordered_energy(p, m, n, d, energy);
-        else blas_energy(p, m, n, d, energy);
+        bool ordered = accuracy.start_ordered();
+        if (!ordered) {
+            blas_energy(p, m, n, d, energy);
+            const double negative = -*std::min_element(grid, grid + size_t(h)*w);
+            ordered = accuracy.needs_refinement(energy, coords, n, w, steps, dt, negative);
+        }
+        if (ordered) ordered_energy(p, m, n, d, energy);
         host_field(grid, coords, energy, n, h, w, steps, dt, out);
         return nullptr;
 #endif

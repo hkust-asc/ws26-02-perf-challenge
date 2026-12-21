@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <utility>
 #include "flow_math.h"
+#include "accuracy.h"
 
 namespace {
 constexpr unsigned full = 0xffffffffu;
@@ -105,6 +106,15 @@ __global__ void energy_norm(const double* u, double* energy, int n, int d) {
     if (!lane) energy[row] = sum;
 }
 
+__global__ void negative_bound(const double* field, size_t size, double* bounds) {
+    __shared__ double partial[32];
+    double x = 0;
+    for (size_t i = blockIdx.x*blockDim.x + threadIdx.x; i < size; i += gridDim.x*blockDim.x)
+        x = fmax(x, -field[i]);
+    x = block_reduce<true>(x, partial);
+    if (!threadIdx.x) bounds[blockIdx.x] = x;
+}
+
 __global__ void deposit(double* grid, const int64_t* coords, const double* energy,
                         int n, int w) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -189,7 +199,7 @@ struct Buffer {
 struct Workspace {
     cudaStream_t stream = nullptr, copy = nullptr;
     cublasHandle_t blas = nullptr;
-    Buffer<> p, m, q, scores, u, energy, field, next;
+    Buffer<> p, m, q, scores, u, energy, field, next, bounds;
     Buffer<int64_t> coords;
     Workspace() {
         check(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking));
@@ -206,7 +216,7 @@ struct Workspace {
 
 void compute(Workspace& ws, const double* p, const double* m, const double* grid,
              const int64_t* coords, int n, int d, int h, int w, int steps, double dt,
-             double* out, double* energy, double margin) {
+             double* out, double* energy, const Accuracy& accuracy) {
     const size_t nd = size_t(n)*d, dd = size_t(d)*d, cells = size_t(h)*w;
     // Limit the quadratic temporary to ~1 GiB, tiling whole query rows.
     constexpr size_t budget = (size_t(1) << 30) / sizeof(double);
@@ -222,6 +232,10 @@ void compute(Workspace& ws, const double* p, const double* m, const double* grid
     double* cur = ws.field.reserve(cells);
     double* next = ws.next.reserve(cells);
     auto* ij = ws.coords.reserve(size_t(2)*n);
+    constexpr int max_blocks = 256;
+    const int blocks = int(std::min<size_t>(max_blocks, (cells+255)/256));
+    double* bounds = ws.bounds.reserve(blocks);
+    double negatives[max_blocks];
 
     check(cudaMemcpyAsync(P, p, nd*sizeof(double), cudaMemcpyHostToDevice, stream));
     check(cudaMemcpyAsync(M, m, dd*sizeof(double), cudaMemcpyHostToDevice, stream));
@@ -231,33 +245,54 @@ void compute(Workspace& ws, const double* p, const double* m, const double* grid
     // Q^T = M^T P^T, S^T = P Q^T/sqrt(d), U^T = P^T softmax(S)^T.
     check(cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_N, d, n, d,
                       &one, M, d, P, d, &zero, Q, d));
-    for (int off = 0; off < n; off += tile) {
-        const int r = std::min(tile, n-off);
-        check(cublasDgemm(blas, CUBLAS_OP_T, CUBLAS_OP_N, n, r, d,
-                          &scale, P, d, Q+size_t(off)*d, d, &zero, S, n));
-        if (margin > 0) {
-            refine<<<r, 256, 0, stream>>>(S, P, M, off, n, d, std::sqrt(double(d)), margin);
+    auto attention = [&](double margin) {
+        for (int off = 0; off < n; off += tile) {
+            const int r = std::min(tile, n-off);
+            check(cublasDgemm(blas, CUBLAS_OP_T, CUBLAS_OP_N, n, r, d,
+                              &scale, P, d, Q+size_t(off)*d, d, &zero, S, n));
+            if (margin > 0) {
+                refine<<<r, 256, 0, stream>>>(S, P, M, off, n, d, std::sqrt(double(d)), margin);
+                check(cudaGetLastError());
+            }
+            if (n <= 256 * 4)
+                softmax<4><<<r, 256, 0, stream>>>(S, n);
+            else if (n <= 256 * 16)
+                softmax<16><<<r, 256, 0, stream>>>(S, n);
+            else if (n <= 512 * 16)
+                softmax<16><<<r, 512, 0, stream>>>(S, n);
+            else
+                softmax<0><<<r, 256, 0, stream>>>(S, n);
             check(cudaGetLastError());
+            check(cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_N, d, r, n,
+                              &one, P, d, S, n, &zero, U+size_t(off)*d, d));
         }
-        if (n <= 256 * 4)
-            softmax<4><<<r, 256, 0, stream>>>(S, n);
-        else if (n <= 256 * 16)
-            softmax<16><<<r, 256, 0, stream>>>(S, n);
-        else if (n <= 512 * 16)
-            softmax<16><<<r, 512, 0, stream>>>(S, n);
-        else
-            softmax<0><<<r, 256, 0, stream>>>(S, n);
+        energy_norm<<<(n+7)/8, 256, 0, stream>>>(U, E, n, d);
         check(cudaGetLastError());
-        check(cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_N, d, r, n,
-                          &one, P, d, S, n, &zero, U+size_t(off)*d, d));
-    }
-    energy_norm<<<(n+7)/8, 256, 0, stream>>>(U, E, n, d);
-    check(cudaGetLastError());
+    };
+    const bool ordered = accuracy.start_ordered();
+    attention(ordered ? accuracy.margin() : 0);
 
     // The initial field transfer can overlap the queued attention work.
     check(cudaMemcpyAsync(cur, grid, cells*sizeof(double), cudaMemcpyHostToDevice, ws.copy));
     check(cudaMemcpyAsync(ij, coords, size_t(2)*n*sizeof(int64_t), cudaMemcpyHostToDevice, ws.copy));
+    if (!ordered) {
+        negative_bound<<<blocks, 256, 0, ws.copy>>>(cur, cells, bounds);
+        check(cudaGetLastError());
+        check(cudaMemcpyAsync(negatives, bounds, blocks*sizeof(double), cudaMemcpyDeviceToHost, ws.copy));
+    }
+    auto read_energy = [&] {
+        check(cudaMemcpyAsync(energy, E, size_t(n)*sizeof(double), cudaMemcpyDeviceToHost, stream));
+    };
+    read_energy();
     check(cudaStreamSynchronize(ws.copy));
+    if (!ordered) {
+        check(cudaStreamSynchronize(stream));
+        double negative = *std::max_element(negatives, negatives+blocks);
+        if (accuracy.needs_refinement(energy, coords, n, w, steps, dt, negative)) {
+            attention(accuracy.margin());
+            read_energy();
+        }
+    }
     deposit<<<(n+255)/256, 256, 0, stream>>>(cur, ij, E, n, w);
     check(cudaGetLastError());
     if (dt != 0.0) {
@@ -272,7 +307,6 @@ void compute(Workspace& ws, const double* p, const double* m, const double* grid
         }
         check(cudaGetLastError());
     }
-    check(cudaMemcpyAsync(energy, E, size_t(n)*sizeof(double), cudaMemcpyDeviceToHost, stream));
     check(cudaMemcpyAsync(out, cur, cells*sizeof(double), cudaMemcpyDeviceToHost, stream));
     check(cudaStreamSynchronize(stream));
 }
@@ -280,10 +314,10 @@ void compute(Workspace& ws, const double* p, const double* m, const double* grid
 
 const char* run_gpu(const double* p, const double* m, const double* grid,
                     const int64_t* coords, int n, int d, int h, int w, int steps,
-                    double dt, double* out, double* energy, double margin) {
+                    double dt, double* out, double* energy, const Accuracy& accuracy) {
     try {
         static thread_local Workspace ws;
-        compute(ws, p, m, grid, coords, n, d, h, w, steps, dt, out, energy, margin);
+        compute(ws, p, m, grid, coords, n, d, h, w, steps, dt, out, energy, accuracy);
         return nullptr;
     } catch (const char* error) {
         cudaDeviceSynchronize();  // Finish any outstanding transfers before returning.
