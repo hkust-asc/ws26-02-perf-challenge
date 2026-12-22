@@ -8,8 +8,6 @@ from collections import OrderedDict
 from pathlib import Path
 
 os.environ["OMP_WAIT_POLICY"] = "ACTIVE"
-os.environ["OMP_PROC_BIND"] = "close"
-os.environ["OMP_PLACES"] = "cores"
 
 try:
     _libc = ctypes.CDLL(None)
@@ -28,6 +26,8 @@ _double = ctypes.c_double
 _lib.lf_runtime_init.restype = _int
 _lib.lf_softmax_rows.argtypes = [_ptr, _int, _int, _double, _ptr]
 _lib.lf_pack.argtypes = [_ptr] * 5 + [_int, _int, _ptr, _ptr]
+_lib.lf_pack_flash_v5.argtypes = [_ptr] * 6 + [_int, _int, _ptr, _ptr]
+_lib.lf_flash_v5.argtypes = [_ptr] * 14 + [_int, _int, _ptr]
 _lib.lf_check.argtypes = [_ptr, _ptr, _int, _int, _ptr, _ptr]
 _lib.lf_gemm.argtypes = [_ptr] * 4 + [_int] * 4
 _lib.lf_gemm_stream.argtypes = [_ptr] * 5 + [_int] * 4
@@ -54,9 +54,75 @@ _lib.lf_precast_start.argtypes = [_ptr, _ptr] + [_int] * 5
 _lib.lf_precast_start.restype = _ptr
 _lib.lf_precast_cancel.argtypes = [_ptr]
 _lib.lf_set_cast_threads.argtypes = [_int]
+_lib.lf_preupload_small.argtypes = [_ptr, _ptr, _ptr, _int, _int, _ptr]
+_lib.lf_small_grid_fast.argtypes = (
+    [_ptr] * 9
+    + [_int] * 3
+    + [_double]
+    + [_int] * 3
+    + [_ptr] * 3
+)
 _lib.lf_small_attention.argtypes = (
     [_ptr] * 7 + [_int, _int, _double, _ptr, _ptr]
 )
+_lib.lf_acquire_output.argtypes = [ctypes.c_size_t, ctypes.POINTER(ctypes.c_void_p)]
+_lib.lf_acquire_output.restype = ctypes.c_uint64
+_lib.lf_release_output.argtypes = [ctypes.c_uint64]
+_lib.lf_release_output.restype = None
+_v150_sig = [_ptr] * 4 + [_int] * 5 + [_double] + [_ptr] * 2
+_lib.lf_solve_attn_fast.argtypes = _v150_sig
+_lib.lf_solve_attn_fast.restype = _int
+_lib.lf_solve_hot_fast.argtypes = _v150_sig
+_lib.lf_solve_hot_fast.restype = _int
+_lib.lf_solve_diff_fast.argtypes = _v150_sig
+_lib.lf_solve_diff_fast.restype = _int
+V150_FAST = os.environ.get("LF_V150", "1") != "0"
+_pywrap_solve = None
+if V150_FAST and os.environ.get("LF_PYWRAP", "1") != "0":
+    try:
+        import _lf_pywrap as _pw
+        _pw.init(str(Path(__file__).with_name("_legacyflow.so")))
+        _pywrap_solve = _pw.solve_fast
+    except Exception:
+        _pywrap_solve = None
+
+
+class _FastPinnedArray:
+    __slots__ = ("_handle", "_ptr", "_shape")
+
+    def __init__(self, handle, ptr, shape):
+        self._handle = handle
+        self._ptr = ptr
+        self._shape = shape
+
+    @property
+    def __array_interface__(self):
+        return {
+            "shape": self._shape,
+            "typestr": "<f8",
+            "data": (self._ptr, False),
+            "version": 3,
+        }
+
+    def __del__(self):
+        h = self._handle
+        if h:
+            self._handle = 0
+            try:
+                _lib.lf_release_output(h)
+            except Exception:
+                pass
+
+
+def _v150_alloc_out(shape):
+    cells = 1
+    for dim in shape:
+        cells *= dim
+    out_ptr = ctypes.c_void_p()
+    handle = _lib.lf_acquire_output(cells * 8, ctypes.byref(out_ptr))
+    if not handle or not out_ptr.value:
+        return None, 0
+    return np.asarray(_FastPinnedArray(handle, out_ptr.value, shape)), out_ptr.value
 if os.environ.get("LF_SPIN", "1") != "0":
     try:
         _lib.lf_runtime_init()
@@ -295,14 +361,17 @@ class _AttentionWorkspace:
         self.matrix = torch.empty((self.features, self.features), dtype=torch.float64, device=device)
         self.queries = torch.empty((self.count, self.features), dtype=torch.float64, device=device)
         self.gram = torch.empty((self.features, self.features), dtype=torch.float64, device=device)
-        self.joined = torch.empty((self.count, 3 * self.features), dtype=torch.float16, device=device)
-        self.keys = torch.empty_like(self.joined)
-        self.source = torch.empty((self.count, self.features), dtype=torch.float16, device=device)
+        self.q_hi = torch.empty((self.count, self.features), dtype=torch.float16, device=device)
+        self.q_lo = torch.empty((self.count, self.features), dtype=torch.float16, device=device)
+        self.p_hi = torch.empty((self.count, self.features), dtype=torch.float16, device=device)
+        self.p_lo = (torch.empty((self.count, self.features), dtype=torch.float16, device=device)
+                     if self.features == 96 else self.p_hi)
         self.norms = torch.empty(self.count, dtype=torch.float64, device=device)
         self.valid = torch.empty(1, dtype=torch.int32, device=device)
-        self.scores = torch.empty((self.count, self.count), dtype=torch.float32, device=device)
-        self.weights = torch.empty(self.count, self.count, dtype=torch.float16, device=device)
-        self.indices = torch.empty(self.count, self.count, dtype=torch.int16, device=device)
+        self.ovf = torch.empty(1, dtype=torch.int32, device=device)
+        max_cands = 512 if self.features == 96 else 2048
+        self.max_cands = max_cands
+        self.indices = torch.empty((self.count, max_cands), dtype=torch.int16, device=device)
         self.lengths = torch.empty(self.count, dtype=torch.int32, device=device)
         self.totals = torch.empty(self.count, dtype=torch.float64, device=device)
         self.peaks = torch.empty(self.count, dtype=torch.float32, device=device)
@@ -360,7 +429,8 @@ def _get_small_attention_workspace(count, features):
 def _workspace_bytes(count, features):
     count = int(count)
     features = int(features)
-    return count * (8 * count + 38 * features + 32) + 16 * features * features
+    max_cands = 512 if features == 96 else 2048
+    return count * (2 * max_cands + 32 * features + 32) + 16 * features * features
 
 
 def _get_attention_workspace(count, features):
@@ -569,9 +639,10 @@ def _run_attention_full(workspace, stream):
                              int(workspace.points32.numel()), stream))
     torch.mm(workspace.points64, workspace.matrix, out=workspace.queries)
     torch.mm(workspace.points64.t(), workspace.points64, out=workspace.gram)
-    _check(_lib.lf_pack(
+    _check(_lib.lf_pack_flash_v5(
         workspace.queries.data_ptr(), workspace.points32.data_ptr(),
-        workspace.joined.data_ptr(), workspace.keys.data_ptr(), workspace.source.data_ptr(),
+        workspace.q_hi.data_ptr(), workspace.q_lo.data_ptr(),
+        workspace.p_hi.data_ptr(), workspace.p_lo.data_ptr(),
         workspace.count, workspace.features, workspace.norms.data_ptr(), stream))
     _check(_lib.lf_check(
         workspace.norms.data_ptr(), workspace.gram.data_ptr(), workspace.count,
@@ -580,25 +651,15 @@ def _run_attention_full(workspace, stream):
 
 
 def _run_attention_core(workspace, stream):
-    handle = torch.cuda.current_blas_handle()
-    _check(_lib.lf_gemm_stream(
-        handle, stream, workspace.joined.data_ptr(), workspace.keys.data_ptr(),
-        workspace.scores.data_ptr(), workspace.count, workspace.count,
-        3 * workspace.features, 1), "cuBLAS")
-    _check(_lib.lf_partition(
-        workspace.scores.data_ptr(), workspace.weights.data_ptr(), workspace.indices.data_ptr(),
-        workspace.lengths.data_ptr(), workspace.totals.data_ptr(), workspace.peaks.data_ptr(),
-        workspace.count, workspace.scale, REFINE_DISTANCE, stream))
-    _check(_lib.lf_gemm_stream(
-        handle, stream, workspace.weights.data_ptr(), workspace.source.data_ptr(),
-        workspace.tail.data_ptr(), workspace.count, workspace.features, workspace.count, 0),
-        "cuBLAS")
-    _check(_lib.lf_refine(
+    _check(_lib.lf_flash_v5(
         workspace.queries.data_ptr(), workspace.points32.data_ptr(),
+        workspace.q_hi.data_ptr(), workspace.q_lo.data_ptr(),
+        workspace.p_hi.data_ptr(), workspace.p_lo.data_ptr(),
         workspace.indices.data_ptr(), workspace.lengths.data_ptr(),
         workspace.totals.data_ptr(), workspace.peaks.data_ptr(),
-        workspace.tail.data_ptr(), workspace.energy.data_ptr(),
-        workspace.count, workspace.features, workspace.scale, stream))
+        workspace.tail.data_ptr(), workspace.ovf.data_ptr(),
+        workspace.valid.data_ptr(), workspace.energy.data_ptr(),
+        workspace.count, workspace.features, stream))
 
 
 def _capture_attention_graph(workspace):
@@ -795,7 +856,9 @@ def _banded(grid, positions, energy, steps, dt, bands, current, variant=None, pi
                 precast_job, stage = precast
                 stage0 = stage.data_ptr()
             else:
+                sub_rows = 64 if width >= 1800 else 128
                 stage_rows = ((height - 1) // (bands * fast_tile_rows) + 1) * fast_tile_rows
+                stage_rows = min(stage_rows, sub_rows)
                 stride = (width + 3) & ~3
                 stage = _pinned_stage((2, stage_rows, stride), "in")
                 stage0 = stage.data_ptr()
@@ -876,8 +939,120 @@ def _direct_grid(grid, energy, positions, steps, dt, current):
     return final_grid, final_energy
 
 
+def _small_grid_fast(grid, positions, energy, steps, dt, current, variant=44, preuploaded=0,
+                     grid_workspace=None, stage=None):
+    global _down_stream, _flag_host
+    if _down_stream is None:
+        _down_stream = torch.cuda.Stream()
+    source = np.ascontiguousarray(grid, dtype=np.float64)
+    height, width = source.shape
+    if grid_workspace is None:
+        grid_workspace = _get_grid_workspace(height, width)
+    if stage is None:
+        stage = _pinned_stage((height, (width + 3) & ~3), "small_in")
+    if POOL_ENABLED:
+        output_wrapper = _PINNED_POOL.acquire((height, width))
+        output = output_wrapper.tensor
+    else:
+        output_wrapper = None
+        output = torch.empty((height, width), dtype=torch.float64, pin_memory=True)
+    status = _lib.lf_small_grid_fast(
+        source.ctypes.data,
+        output.data_ptr(),
+        grid_workspace.field64.data_ptr(),
+        grid_workspace.field32.data_ptr(),
+        grid_workspace.buffer32.data_ptr(),
+        grid_workspace.flag.data_ptr(),
+        stage.data_ptr(),
+        energy.data_ptr(),
+        positions.data_ptr(),
+        len(energy),
+        height,
+        width,
+        dt,
+        steps,
+        variant,
+        int(preuploaded),
+        current.cuda_stream,
+        _copy_stream.cuda_stream,
+        _down_stream.cuda_stream,
+    )
+    _check(status)
+    if _flag_host is None:
+        _flag_host = torch.empty(1, dtype=torch.int32, pin_memory=True)
+    _flag_host.copy_(grid_workspace.flag, non_blocking=True)
+    final_energy = _download(energy)
+    current.synchronize()
+    if int(_flag_host[0]) <= max(16384, (height * width) // 4):
+        return (np.asarray(output_wrapper) if output_wrapper is not None
+                else output.numpy()), final_energy
+    return _direct_grid(grid, energy, positions, steps, dt, current)
+
+
+def _try_v150(P, M, grid, coords, steps, dt):
+    if not (V150_FAST and FAST_ENABLED and WORKSPACE_ENABLED and GRAPH_ENABLED and POOL_ENABLED):
+        return None
+    if not (type(P) is np.ndarray and type(M) is np.ndarray
+            and type(grid) is np.ndarray and type(coords) is np.ndarray):
+        return None
+    if (P.ndim != 2 or M.ndim != 2 or grid.ndim != 2 or coords.ndim != 2
+            or P.dtype != np.float64 or M.dtype != np.float64
+            or grid.dtype != np.float64 or coords.dtype != np.int64):
+        return None
+    if not (P.flags.c_contiguous and M.flags.c_contiguous
+            and grid.flags.c_contiguous and coords.flags.c_contiguous):
+        return None
+    if not (0.0 < dt <= 0.25 and steps > 0 and steps * dt <= 12.0):
+        return None
+    count, features = P.shape
+    height, width = grid.shape
+    if M.shape != (features, features) or coords.shape != (count, 2):
+        return None
+    if (3072 <= count <= 12288 and features in (64, 96, 128)
+            and steps % 5 == 0 and height * width <= (1 << 20)
+            and width >= 128 and height >= 128 and height >= 2 * steps):
+        out_g, gp = _v150_alloc_out((height, width))
+        out_e, ep = _v150_alloc_out((count,))
+        if gp and ep:
+            st = _lib.lf_solve_attn_fast(
+                P.ctypes.data, M.ctypes.data, grid.ctypes.data, coords.ctypes.data,
+                count, features, height, width, int(steps), float(dt), gp, ep)
+            if st == 0:
+                return out_g, out_e
+    elif (3072 <= count <= 12288 and features in (64, 96, 128)
+            and steps >= 16 and steps % 16 == 0 and height * width >= (1 << 20)
+            and width >= 128 and height >= 2 * steps + 2 * 144):
+        out_g, gp = _v150_alloc_out((height, width))
+        out_e, ep = _v150_alloc_out((count,))
+        if gp and ep:
+            st = _lib.lf_solve_hot_fast(
+                P.ctypes.data, M.ctypes.data, grid.ctypes.data, coords.ctypes.data,
+                count, features, height, width, int(steps), float(dt), gp, ep)
+            if st == 0:
+                return out_g, out_e
+    elif (0 < count <= 2048 and 0 < features <= 128
+            and steps >= 16 and steps % 16 == 0 and height * width >= (1 << 20)
+            and width >= 128 and height >= 2 * steps + 2 * 144):
+        out_g, gp = _v150_alloc_out((height, width))
+        out_e, ep = _v150_alloc_out((count,))
+        if gp and ep:
+            st = _lib.lf_solve_diff_fast(
+                P.ctypes.data, M.ctypes.data, grid.ctypes.data, coords.ctypes.data,
+                count, features, height, width, int(steps), float(dt), gp, ep)
+            if st == 0:
+                return out_g, out_e
+    return None
+
+
 def solve(P, M, grid, coords, steps, dt):
     global _copy_stream, _gate_event, _gate_valid_host
+    if _pywrap_solve is not None:
+        fast = _pywrap_solve(P, M, grid, coords, steps, dt)
+        if fast is not None:
+            return fast
+    fast = _try_v150(P, M, grid, coords, steps, dt)
+    if fast is not None:
+        return fast
     if _copy_stream is None:
         _copy_stream = torch.cuda.Stream()
     current = torch.cuda.current_stream()
@@ -894,29 +1069,42 @@ def solve(P, M, grid, coords, steps, dt):
     try:
         positions = _upload_coords(coords, stream)
         defer_gate = False
+        preuploaded_small = 0
+        small_ws = None
+        small_stage = None
+        small_fast = (
+            not banded and FAST_ENABLED and PIN_MODE >= 2 and steps % 5 == 0 and steps > 0
+            and height * width <= 1 << 20 and width >= 128 and height >= 128
+            and height >= 2 * steps
+        )
         if WORKSPACE_ENABLED and _fast_eligible(P, steps, dt):
             workspace = _get_attention_workspace(P.shape[0], P.shape[1])
             _upload_matrix(M, workspace.matrix, stream)
             matrix = workspace.matrix
             energy = _attention_workspace(workspace, P, grid, stream, defer_gate=True)
             defer_gate = True
+            if small_fast and isinstance(grid, np.ndarray) and grid.dtype == np.float64 and grid.flags.c_contiguous:
+                small_ws = _get_grid_workspace(height, width)
+                small_stage = _pinned_stage((height, (width + 3) & ~3), "small_in")
+                st = _lib.lf_preupload_small(
+                    grid.ctypes.data, small_stage.data_ptr(), small_ws.field32.data_ptr(),
+                    height, width, _copy_stream.cuda_stream)
+                _check(st)
+                preuploaded_small = 1
         elif WORKSPACE_ENABLED and _small_eligible(P):
             workspace = _get_small_attention_workspace(P.shape[0], P.shape[1])
             energy = _small_attention(workspace, P, M, stream)
         else:
             matrix = _upload(M)
             energy = _attention(P, matrix, grid, steps, dt, stream)
-        small_fast = (
-            not banded and defer_gate and FAST_ENABLED and steps % 5 == 0 and steps > 0
-            and height * width <= 1 << 20 and width >= 128 and height >= 128
-            and height >= 2 * steps
-        )
+        small_fast = small_fast and defer_gate
         if banded:
             final_grid, final_energy = _banded(
                 grid, positions, energy, steps, dt, bands, current, precast=precast)
         elif small_fast:
-            final_grid, final_energy = _banded(
-                grid, positions, energy, steps, dt, 2, current, variant=44)
+            final_grid, final_energy = _small_grid_fast(
+                grid, positions, energy, steps, dt, current, variant=44,
+                preuploaded=preuploaded_small, grid_workspace=small_ws, stage=small_stage)
         else:
             final_grid, final_energy = _direct_grid(grid, energy, positions, steps, dt, current)
         if defer_gate:
@@ -928,8 +1116,9 @@ def solve(P, M, grid, coords, steps, dt):
                     final_grid, final_energy = _banded(
                         grid, positions, energy, steps, dt, bands, current, precast=precast)
                 elif small_fast:
-                    final_grid, final_energy = _banded(
-                        grid, positions, energy, steps, dt, 2, current, variant=44)
+                    final_grid, final_energy = _small_grid_fast(
+                        grid, positions, energy, steps, dt, current, variant=44,
+                        preuploaded=0, grid_workspace=small_ws, stage=small_stage)
                 else:
                     final_grid, final_energy = _direct_grid(
                         grid, energy, positions, steps, dt, current)
