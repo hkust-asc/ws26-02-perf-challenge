@@ -1,5 +1,6 @@
 """
-LegacyFlow:自訂 CUDA kernel(kernels.cu -> libkernels.so,ctypes 載入),全程 FP64。
+LegacyFlow:自訂 CUDA kernel(kernels.cu -> libkernels.so,ctypes 載入)。資料全程 FP64;只有
+stencil 的反應項 -0.1 tanh(c) + 0.05 sin(c) 在誤差上界允許時用 FP32 算(kernels.cu 1,附誤差分析)。
 
 三個階段各是一個函式,吃 torch CUDA tensor、只把工作排進 torch 的 current stream:
   attention_energy(P_dev, M_dev) -> energy_dev
@@ -11,6 +12,7 @@ import ctypes
 import math
 import os
 import sys
+import time
 
 import numpy as np
 import torch
@@ -20,9 +22,13 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _lib = ctypes.CDLL(os.path.join(_HERE, "libkernels.so"))
 _vp, _i, _d = ctypes.c_void_p, ctypes.c_int, ctypes.c_double
 _lib.lf_last_error.restype = _i
+_lib.lf_tb_stencil.argtypes = [_vp, _vp, _i, _i, _i, _d, _i, _i, _vp]
+_lib.lf_tb_stencil.restype = _i
 _lib.lf_stencil.argtypes = [_vp, _vp, _i, _i, _i, _d, _vp]
 _lib.lf_stencil.restype = _i
-_lib.lf_tile.argtypes = [_vp, _vp, _i, _i, _i, _i, _i, _i, _d, _vp]
+_lib.lf_tb_band.argtypes = [_vp, _vp, _vp, _vp, _vp, _i, _i, _i, _i, _i, _i, _d, _i, _i, _i, _i, _vp]
+_lib.lf_mix_ok.argtypes = [_i, _d]
+_lib.lf_mix_ok.restype = _i
 _lib.lf_scatter.argtypes = [_vp, _vp, _vp, _i, _i, _vp]
 _lib.lf_scatter_rows.argtypes = [_vp, _vp, _vp, _i, _i, _i, _i, _vp]
 _lib.lf_softmax_rows.argtypes = [_vp, _vp, _i, _i, _d, _d, _vp]
@@ -119,12 +125,34 @@ def scatter_add(grid, coords, energy):
                     _stream())
 
 
+# Temporal blocking:每個 kernel launch 推進 K 步(kernels.cu 1a),中間步只在 register /
+# shared memory,DRAM 流量約變成 1/K。V100 在 150 W 上限下是功耗受限,K = 4 時 FP32 反應項
+# 和全 FP64 都最快或接近最快(2048² 持續跑實測)。最後一段不足 K 步就用剩下的步數。
+# _mix:kernels.cu 的誤差上界(依 steps、dt)<= 5e-7 才用 FP32 反應項,否則全程 FP64。
+# 全 FP64 時小格子(< _TB_MIN_CELLS)一個 K 步 launch 的 block 太少,一步一個 launch(kernels.cu 1c)較快。
+_K_MAX = 4
+_TB_MIN_CELLS = 1 << 19
+
+
+def _mix(steps, dt):
+    return 1 if _lib.lf_mix_ok(int(steps), float(dt)) else 0
+
+
+def _k(steps):
+    return max(1, min(steps, _K_MAX))
+
+
 def stencil(grid, other, steps, dt):
     """grid、other 是同形狀的兩個 buffer(ping-pong);回傳第 steps 步結果所在的那個。"""
     if steps <= 0:
         return grid
     H, W = grid.shape
-    which = _lib.lf_stencil(grid.data_ptr(), other.data_ptr(), H, W, steps, dt, _stream())
+    K, mix = _k(steps), _mix(steps, dt)
+    if not mix and (K == 1 or H * W < _TB_MIN_CELLS):
+        which = _lib.lf_stencil(grid.data_ptr(), other.data_ptr(), H, W, steps, dt, _stream())
+    else:
+        which = _lib.lf_tb_stencil(grid.data_ptr(), other.data_ptr(), H, W, steps, dt, K, mix,
+                                   _stream())
     return other if which else grid
 
 
@@ -178,15 +206,17 @@ def d2h_async(t):
 
 
 # ---------------------------------------------------------------------------
-# Time-skewed pipeline:把 grid 切成 B 條 row band,H2D(side stream)、stencil(main)、
-# D2H(out stream)三者重疊。第 b 條 band 在第 s 步算 [b0 - s, b0 + h - s) 列(平行四邊形),
-# 只依賴自己和前一條 band 已算好的值;band 0 的週期邊界三角形 [-s, s) 留到最後算。每格只算
-# 一次、算式和輸入都和整張格子一起算相同,結果逐位元相同(kernels.cu 有完整說明)。
-# B 由一個簡單的時間模型挑,B = 1 就是不切。
+# Time-skewed pipeline:把 grid 切成 B 條 row band,H2D(side stream)、stencil(每條 band
+# 一個 stream)、D2H(out stream)重疊。第 b 條 band 在第 s 步算 [b0 - s, b0 + h - s) 列
+# (平行四邊形),只依賴自己和前一條 band 每一步最上面兩列(frontier buffer);band 0 的週期
+# 邊界三角形 [-s, s) 留到最後算。每格只算一次、算式和輸入都和整張格子一起算相同,結果逐位元
+# 相同(kernels.cu 1b 有完整說明)。B 由一個簡單的時間模型挑,B = 1 就是不切。
 # ---------------------------------------------------------------------------
-_BW = 3.2e9                   # PCIe 單向頻寬(V100 PCIe 節點實測約 3.2 GB/s)
-_CELL = 3.0e-11               # 每格每步的 stencil 時間(實測 2.7e-11,切 band 後略慢)
-_LAUNCH = 6e-6                # 每個 kernel launch 的額外時間(估計)
+_BW_IN = _BW_OUT = None       # 實測的 H2D / D2H 頻寬(B/s),第一次 solve() 時量,見 _measure_bw
+_CELL = 2.3e-11               # 每格每步的 stencil 時間,全 FP64(V100 150 W 下持續跑的實測值)
+_CELL_MIX = 1.35e-11          # 同上,FP32 反應項
+_LAUNCH = 1.0e-5              # 每個 K 步 launch 的額外時間(halo 起始段、最後一波 block,實測)
+_ATTN = 1.4e-12               # attention 時間 / (N^2 max(D, 16)),V100 實測;stencil 要等它算完
 
 
 def _bands(H, B):
@@ -194,34 +224,66 @@ def _bands(H, B):
     return [(b0, min(h, H - b0)) for b0 in range(0, H, h)]
 
 
-def _model(H, W, S, B):
-    row_t = W * 8 / _BW
+def _model(H, W, S, dt, B, t_attn):
+    row_in, row_out = W * 8 / _BW_IN, W * 8 / _BW_OUT
+    cell = _CELL_MIX if _mix(S, dt) else _CELL
+    launch = -(-S // _k(S)) * _LAUNCH          # 一個區域的所有 launch
     if B == 1:
-        return 2 * H * row_t + _CELL * H * W * S + S * _LAUNCH
-    t_in = ce = de = 0.0
+        return max(H * row_in, t_attn) + cell * H * W * S + launch + H * row_out
+    t_in = de = 0.0
+    ce = t_attn                                    # scatter 要用 attention 的結果
     for b0, h in _bands(H, B):
-        t_in += h * row_t
-        ce = max(ce, t_in) + _CELL * h * W * S + S * _LAUNCH
-        de = max(de, ce) + h * row_t
-    ce += _CELL * S * S * W + S * _LAUNCH            # R0
-    return max(de, ce) + 2 * S * row_t
+        t_in += h * row_in
+        ce = max(ce, t_in) + cell * h * W * S + launch
+        de = max(de, ce) + h * row_out
+    ce += cell * S * S * W + launch                # R0
+    return max(de, ce) + 2 * S * row_out
 
 
-def _plan(H, W, S):
+def _measure_bw():
+    """量一次這張卡實際的 H2D(pageable,和 solve 用的路徑相同)和 D2H(pinned)頻寬。x4 和
+    x16 link 差數倍,寫死常數會讓 band 數選錯。只在第一次 solve() 時跑(warmup,不計時),
+    只影響速度。"""
+    global _BW_IN, _BW_OUT
+    n = 4 << 20                                    # 32 MiB
+    host = np.ones(n)
+    dev = torch.empty(n, dtype=torch.float64, device=_DEV)
+    pin = torch.empty(n, dtype=torch.float64, pin_memory=True)
+    src = torch.from_numpy(host)
+    t_in, t_out = [], []
+    for it in range(4):                            # 第一次不算(暖機),其餘取中位數
+        torch.cuda.synchronize()
+        t0 = time.perf_counter()
+        dev.copy_(src)
+        torch.cuda.synchronize()
+        t1 = time.perf_counter()
+        pin.copy_(dev, non_blocking=True)
+        torch.cuda.synchronize()
+        if it:
+            t_in.append(t1 - t0)
+            t_out.append(time.perf_counter() - t1)
+    t_in, t_out = sorted(t_in)[1], sorted(t_out)[1]
+    _BW_IN, _BW_OUT = 8 * n / t_in, 8 * n / t_out
+
+
+def _plan(H, W, S, dt, N, D):
+    """band 數 B;H2D 和 attention 重疊,所以 attention 越久,切 band 能藏的傳輸越少。"""
     if S <= 0 or H * W < (1 << 18):
         return 1
-    best_t, best_b = _model(H, W, S, 1), 1
+    t_attn = _ATTN * N * N * max(D, 16)
+    best_t, best_b = _model(H, W, S, dt, 1, t_attn), 1
     for B in (2, 3, 4, 5, 6, 8, 10, 12, 16):
         bands = _bands(H, B)
         if len(bands) < 2 or min(h for _, h in bands) < 2 * S + 2:
             continue
-        t = _model(H, W, S, B)
+        t = _model(H, W, S, dt, B, t_attn)
         if t < best_t:
             best_t, best_b = t, B
     return best_b
 
 
 _SIDE = _OUT = _MAIN = None
+_BAND = []                    # 每條 band 一個 stream(band 之間可同時跑,見下)
 
 
 def _streams():
@@ -231,37 +293,57 @@ def _streams():
     return _MAIN, _SIDE, _OUT
 
 
+def _band_streams(n):
+    while len(_BAND) < n:
+        _BAND.append(torch.cuda.Stream())
+    return _BAND[:n]
+
+
 def _solve_banded(src, cd, energy, S, dt, B, g0, g1, main, side, out, got):
+    """band b 的 kernel 在自己的 stream 上;它的第 c 個 launch 只等 band b-1 的第 c 個 launch
+    (kernels.cu 1b 的 event),所以 band 一到就開始算,和前面還沒算完的 band 同時佔用 GPU,
+    不必等前一條 band 全部算完。"""
     g_host, g_arr = got
     H, W = src.shape
-    fin = g1 if (S & 1) else g0                    # 第 S 步的結果在哪個 buffer
+    K, mix = _k(S), _mix(S, dt)
+    fin = g1 if (-(-S // K) & 1) else g0           # 第 S 步的結果在哪個 buffer(每個 launch 換一次)
     N = cd.shape[0]
-    st = ctypes.c_void_p(main.cuda_stream)
+    bands = _bands(H, B)
+    nb = len(bands)
+    # frontier buffer(kernels.cu 1b):fb[b] 存 band b 每一步最上面兩列,fb[nb] 存 band 0 最下面兩列
+    fb = torch.empty((nb + 1, (S + 1) * 2 * W), dtype=torch.float64, device=_DEV)
+    fp = [fb[j].data_ptr() for j in range(nb + 1)]
 
-    def emit(r0, r1):                              # 最終列 [r0, r1) 算好了 -> D2H
-        out.wait_stream(main)
+    def emit(stream, r0, r1):                      # 最終列 [r0, r1) 算好了 -> D2H
+        out.wait_stream(stream)
         with torch.cuda.stream(out):
             g_host[r0 * W:r1 * W].copy_(fin[r0:r1].reshape(-1), non_blocking=True)
 
-    for b, (b0, h) in enumerate(_bands(H, B)):
+    for b, (b0, h), bs in zip(range(nb), bands, _band_streams(nb)):
         with torch.cuda.stream(side):
             g0[b0:b0 + h].copy_(torch.from_numpy(src[b0:b0 + h]), non_blocking=True)
-        main.wait_stream(side)
+        bs.wait_stream(side)
+        bs.wait_stream(main)                       # energy、main 上新配的 buffer
+        sb = ctypes.c_void_p(bs.cuda_stream)
         if N:
-            _lib.lf_scatter_rows(g0.data_ptr(), cd.data_ptr(), energy.data_ptr(), N, W, b0, b0 + h, st)
-        _lib.lf_tile(g0.data_ptr(), g1.data_ptr(), H, W, 0 if b == 0 else 1, b0, h, S, dt, st)
+            _lib.lf_scatter_rows(g0.data_ptr(), cd.data_ptr(), energy.data_ptr(), N, W, b0, b0 + h, sb)
+        _lib.lf_tb_band(g0.data_ptr(), g1.data_ptr(), fp[b - 1] if b else None, fp[b], fp[nb],
+                        H, W, 0 if b == 0 else 1, b0, h, S, dt, K, mix, b, nb, sb)
         if b == 0:
-            emit(S, h - S)
+            emit(bs, S, h - S)
         else:
-            emit(b0 - S, b0 + h - S)
-    _lib.lf_tile(g0.data_ptr(), g1.data_ptr(), H, W, 2, 0, 0, S, dt, st)   # R0
-    emit(H - S, H)
-    emit(0, S)
+            emit(bs, b0 - S, b0 + h - S)
+    _lib.lf_tb_band(g0.data_ptr(), g1.data_ptr(), fp[nb - 1], None, fp[nb],
+                    H, W, 2, 0, 0, S, dt, K, mix, -1, nb, ctypes.c_void_p(main.cuda_stream))   # R0
+    emit(main, H - S, H)
+    emit(main, 0, S)
     out.synchronize()
     return g_arr.reshape(H, W)
 
 
 def solve(P, M, grid, coords, steps, dt):
+    if _BW_IN is None:
+        _measure_bw()
     main, side, out = _streams()
     H, W = grid.shape
     S, dt = int(steps), float(dt)
@@ -270,7 +352,7 @@ def solve(P, M, grid, coords, steps, dt):
         Pd = _to_dev(P, np.float64)
         Md = _to_dev(M, np.float64)
         cd = _to_dev(coords, np.int64)
-        B = _plan(H, W, S)
+        B = _plan(H, W, S, dt, P.shape[0], P.shape[1])
         got = _host_out(H * W) if B > 1 else None
         if got is None:
             B = 1
