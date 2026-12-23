@@ -1,10 +1,13 @@
 """
-LegacyFlow:自訂 CUDA kernel(kernels.cu -> libkernels.so,ctypes 載入)。資料全程 FP64;只有
-stencil 的反應項 -0.1 tanh(c) + 0.05 sin(c) 在誤差上界允許時用 FP32 算(kernels.cu 1,附誤差分析)。
+LegacyFlow:自訂 CUDA kernel(kernels.cu、attn_tc.cu -> libkernels.so,ctypes 載入)。輸入輸出都是 FP64;
+低精度只用在有誤差上界的地方:
+  stencil 的反應項 -0.1 tanh(c) + 0.05 sin(c) 用 FP32(kernels.cu 1 節,附誤差分析);
+  大 N 的 attention 用 FP16 Tensor Core 粗算,權重大的 key 用 FP64,每列算誤差上界,超過預算
+  (energy_budget)的列用 FP64 重算(attn_tc.cu 開頭有完整說明)。
 
-三個階段各是一個函式,吃 torch CUDA tensor、只把工作排進 torch 的 current stream:
-  attention_energy(P_dev, M_dev) -> energy_dev
-  scatter_add(grid_dev, coords_dev, energy_dev)        (in-place)
+三個階段,只把工作排進 torch 的 stream:
+  attention:_attention_fp64(P, T, sqrt_d) 或 TcAttention        T = P M
+  scatter_add(grid_dev, coords_dev, energy_dev)                   (in-place)
   stencil(grid_dev, other_dev, steps, dt) -> 結果所在的 buffer
 solve() 負責 H2D / D2H,以及大格子時把 H2D、stencil、D2H 切成 row band 重疊(_solve_banded)。
 """
@@ -36,6 +39,12 @@ _lib.lf_energy.argtypes = [_vp, _vp, _vp, _i, _i, _vp]
 _lib.lf_attn_fused16.argtypes = [_vp, _vp, _vp, _vp, _i, _d, _d, _vp]
 _lib.lf_attn_flash32.argtypes = [_vp, _vp, _vp, _i, _i, _d, _d, _vp]
 _lib.lf_attn_flash32.restype = _i
+_lib.lf_tc_prep.argtypes = [_vp, _vp, _d] + [_i] * 4 + [_vp] * 11
+_lib.lf_tc_segments.argtypes = [_i, _i, _i]
+_lib.lf_tc_segments.restype = _i
+_lib.lf_tc_max.argtypes = [_vp] * 6 + [_i] * 4 + [_d] + [_vp] * 6
+_lib.lf_tc_run.argtypes = [_vp] * 12 + [_i] * 3 + [_d] + [_i] * 2 + [_vp] * 10
+_lib.lf_tc_final.argtypes = [_vp, _vp, _i, _vp, _vp, _vp, _i, _d] + [_vp] * 4 + [_i] * 3 + [_vp] * 4
 
 
 def _stream():
@@ -52,20 +61,23 @@ def _stream():
 #   D <= 16      : fused kernel,一列一個 thread group,不寫出 N x N(需要 shift 上界,見下)
 #   16 < D <= 32 : flash kernel,online softmax(精確的 running max),不寫出 N x N
 #   D > 32       : cuBLAS DGEMM 寫出一段列的 S,自訂 softmax kernel,再一次 DGEMM
+#   D > 32 且 N 大:先試 TcAttention(見 _use_tc),上面的 cuBLAS 路徑負責沒通過誤差上界的列
 # ---------------------------------------------------------------------------
 _S_CHUNK_BYTES = 1 << 30      # cuBLAS 路徑一段列的 S 最多佔多少 bytes
 _MAX_GAP = 600.0              # fused 路徑的平移量 m_i 和真正列最大值的差距上限
 
 
 def _attention_cublas(P, T, energy, sqrt_d):
+    """T 可以只是一部分列(n 列);energy 的長度是 n。"""
     N, D = P.shape
+    n = T.shape[0]
     st = _stream()
-    rows = max(1, min(N, _S_CHUNK_BYTES // (8 * N)))
+    rows = max(1, min(n, _S_CHUNK_BYTES // (8 * N)))
     S = torch.empty((rows, N), dtype=torch.float64, device=P.device)
     lsum = torch.empty(rows, dtype=torch.float64, device=P.device)
     U = torch.empty((rows, D), dtype=torch.float64, device=P.device)
-    for i in range(0, N, rows):
-        r = min(rows, N - i)
+    for i in range(0, n, rows):
+        r = min(rows, n - i)
         Sv = S[:r]
         torch.mm(T[i:i + r], P.T, out=Sv)                     # 原始內積
         _lib.lf_softmax_rows(Sv.data_ptr(), lsum.data_ptr(), r, N, sqrt_d, 1.0 / sqrt_d, st)   # S <- exp(S/√D - max)
@@ -94,15 +106,126 @@ def _attention_fused16(P, T, energy, sqrt_d):
     return True
 
 
+# ---------------------------------------------------------------------------
+# D > 32、N 夠大:Tensor Core 路徑(attn_tc.cu)
+# ---------------------------------------------------------------------------
+_TC_FRAC = 28.0               # 預期頭部比例 > _TC_FRAC / DP 時,FP64 路徑比較快(只影響速度)
+
+
+_TC_RMIN = 5e-8               # 容許的相對誤差比這更小時,頭部太大,直接走 FP64
+
+
+def _use_tc(N, D):
+    """整個 solve() 實測的分界;D 越小,分數分布越窄,頭部比例越高。只影響速度。"""
+    nmin = 4096 if D > 64 else 7168 if D >= 56 else 12288
+    return 32 < D <= 128 and nmin <= N <= 65536
+
+
+class TcAttention:
+    """1. __init__:把 T/√D、P 拆成 FP16 片段,粗算每列的 ln Σ exp(s) 和頭/尾門檻(排進 GPU,不等)。
+    2. run():粗算分數、尾部加權和(Tensor Core)、頭部(FP64)。
+    3. finish(rmax):energy 和每列的誤差上界 rb,數出 rb <= rmax 不成立的列(含 NaN)。
+    4. repair():那些列用 FP64 路徑重算。
+    rmax 由 energy_budget 給;誤差上界的推導見 attn_tc.cu 的 gate_bound。"""
+
+    def __init__(self, P, T, sqrt_d, rt):
+        """rt:rmax 的估計。門檻瞄準比 rt 小 1.6 到 1.7 倍,讓幾乎每一列都通過。"""
+        N, D = P.shape
+        self.N, self.DP, self.NP = N, max(64, -(-D // 32) * 32), -(-N // 256) * 256
+        DP, NP, dev = self.DP, self.NP, P.device
+        self.sqrt_d = sqrt_d
+        self.X = torch.empty((4, NP, DP), dtype=torch.float16, device=dev)     # T1, T2, P1, P2
+        self.row = torch.empty((6, NP), dtype=torch.float32, device=dev)       # tu, pu, gk, cref, thr, ke
+        self.stat = torch.empty(2 * NP * 7 + 8, dtype=torch.float64, device=dev)       # stT, stP, pst
+        self.x = [x.data_ptr() for x in self.X]
+        self.r = r = [x.data_ptr() for x in self.row]
+        self.stT, self.pst = self.stat.data_ptr(), self.stat[2 * NP * 7:].data_ptr()
+        _lib.lf_tc_prep(T.data_ptr(), P.data_ptr(), 1.0 / sqrt_d, N, NP, D, DP, *self.x, *r[:3], self.stT,
+                        self.stat[NP * 7:].data_ptr(), self.pst, _stream())
+        if D != DP:
+            T, P = (torch.nn.functional.pad(x, (0, DP - D)) for x in (T, P))
+        self.T, self.P = T, P
+        ns = _lib.lf_tc_segments(NP // 256, -(-N // 64), 5)
+        rtarget = rt / (1.4 + 0.0026 * DP)
+        cseg = torch.empty(2 * ns * NP, dtype=torch.float32, device=dev)
+        self.frac = torch.empty(1, dtype=torch.float32, device=dev)
+        _lib.lf_tc_max(self.x[0], self.x[2], r[0], r[1], self.stT, self.pst, N, NP, DP, ns, rtarget,
+                       cseg.data_ptr(), *r[3:], self.frac.data_ptr(), _stream())
+
+    def worth_it(self):
+        """預期頭部夠小(host 在這裡等粗算做完)。NaN 也回傳 False。"""
+        return self.frac.item() <= _TC_FRAC / self.DP
+
+    def run(self):
+        N, NP, DP, dev, r = self.N, self.NP, self.DP, self.P.device, self.r
+        KT = -(-N // 64)
+        self.nst, self.nsh = nst, nsh = _lib.lf_tc_segments(KT, KT, 5), min(KT, 5)
+        f64 = lambda *n: torch.empty(n, dtype=torch.float64, device=dev)
+        self.mask = torch.empty(KT * KT * 64, dtype=torch.int64, device=dev)
+        self.Ut = torch.empty((nst, NP, DP), dtype=torch.float32, device=dev)
+        self.Uh, self.lh, self.lt, self.gt = f64(nsh, NP, DP), f64(nsh, NP), f64(NP), f64(NP)
+        self.idx = torch.empty(2 * N + 257, dtype=torch.int32, device=dev)     # nhead, perm, hist, nbad
+        nh, perm, hist, self.pbad = (self.idx[i:].data_ptr() for i in (0, N, 2 * N, 2 * N + 256))
+        self.energy, self.rb = f64(N), f64(N)
+        _lib.lf_tc_run(self.T.data_ptr(), self.P.data_ptr(), *self.x, *r, N, NP, DP, 1.0 / self.sqrt_d, nst, nsh,
+                       self.mask.data_ptr(), self.Ut.data_ptr(), self.lt.data_ptr(), self.gt.data_ptr(),
+                       self.Uh.data_ptr(), self.lh.data_ptr(), nh, perm, hist, _stream())
+
+    def finish(self, rmax):
+        self.rmax = rmax
+        _lib.lf_tc_final(self.Uh.data_ptr(), self.lh.data_ptr(), self.nsh, self.Ut.data_ptr(), self.lt.data_ptr(),
+                         self.gt.data_ptr(), self.nst, rmax, self.r[4], self.r[5], self.stT, self.pst, self.N,
+                         self.NP, self.DP, self.energy.data_ptr(), self.rb.data_ptr(), self.pbad, _stream())
+        return self.energy
+
+    def repair(self):
+        """host 等 GPU 算完;有列沒通過就用 FP64 重算那些列。回傳重算的列數。"""
+        self.nbad = self.idx[-1].item()
+        if self.nbad:
+            bad = torch.nonzero(~(self.rb <= self.rmax)).reshape(-1)
+            e = torch.empty(self.nbad, dtype=torch.float64, device=self.P.device)
+            _attention_cublas(self.P, self.T[bad], e, self.sqrt_d)
+            self.energy[bad] = e
+        return self.nbad
+
+
+def energy_budget(gmax, steps, dt):
+    """energy 每個元素容許的相對誤差 r,使 final_grid 和 energy 都在容許誤差 1e-6 + 1e-5 |ref| 內。
+
+    設 c0 是沒有粒子時的格子,c* 是精確 energy 的格子,c 是相對誤差 <= r 的 energy 的格子。
+    反應項 R(x) = -0.1 tanh x + 0.05 sin x 滿足 R(0) = 0、R' 在 [-0.15, 0.05]。由均值定理,兩個解的差
+    每步乘上非負權重:四鄰各 0.2 dt,中心 1 - 0.8 dt + dt R'(xi),落在 [1 - 0.95 dt, 1 - 0.75 dt]
+    (0 <= dt <= 1)。所以 n 步之後
+      |c0| <= A Gmax,                 A = (1 + 0.05 dt)^n        (權重和 <= 1 + 0.05 dt)
+      0 <= c* - c0 <= |c*| + A Gmax                               (注入的 energy >= 0)
+      |c - c*| <= r K (c* - c0),      K = ((1 - 0.75 dt) / (1 - 0.95 dt))^n
+    最後一式:c - c* 和 c* - c0 的鄰居權重相同、中心權重的比 <= (1 - 0.75 dt)/(1 - 0.95 dt),把 n 步
+    展開成路徑和逐項比較。因此 |c - c*| <= r K |c*| + r K A Gmax:負背景把格子抵消到 0 時,只剩
+    第二項要塞進 1e-6。stencil 的 FP32 反應項最多再用掉 b(kernels.cu 1 節)。取
+      r K <= 0.9e-5,  r K A Gmax <= 0.9e-6 - b。"""
+    if not (0.0 <= dt <= 1.0):
+        return 0.0
+    n = max(0, steps)
+    if n * math.log((1 - 0.75 * dt) / (1 - 0.95 * dt)) > 600.0:      # K 會溢位;走 FP64
+        return 0.0
+    A = (1 + 0.05 * dt) ** n
+    K = ((1 - 0.75 * dt) / (1 - 0.95 * dt)) ** n
+    b = 2.0e-8 * (A - 1) / 0.05 if _mix(steps, dt) else 0.0
+    return min(0.9e-5, max(0.0, 0.9e-6 - b) / max(A * gmax, 1e-300)) / K
+
+
 def attention_energy(P, M):
     """energy[i] = || softmax(P M P^T / sqrt(D))[i] @ P ||^2,FP64。"""
+    P = P.contiguous()
+    return _attention_fp64(P, P @ M, math.sqrt(P.shape[1]))
+
+
+def _attention_fp64(P, T, sqrt_d):
+    """T = P M,不含 1/√D;sqrt_d 和 legacy_sim 一樣是 sqrt(float(D))。"""
     N, D = P.shape
     energy = torch.empty(N, dtype=torch.float64, device=P.device)
     if N == 0:
         return energy
-    P = P.contiguous()
-    T = P @ M                                                 # (N, D),不含 1/√D
-    sqrt_d = math.sqrt(D)                                     # 和 legacy_sim 一樣的 sqrt(float(D))
     if D <= 16:
         if _attention_fused16(P, T, energy, sqrt_d):
             return energy
@@ -266,11 +389,11 @@ def _measure_bw():
     _BW_IN, _BW_OUT = 8 * n / t_in, 8 * n / t_out
 
 
-def _plan(H, W, S, dt, N, D):
+def _plan(H, W, S, dt, N, D, tc):
     """band 數 B;H2D 和 attention 重疊,所以 attention 越久,切 band 能藏的傳輸越少。"""
     if S <= 0 or H * W < (1 << 18):
         return 1
-    t_attn = _ATTN * N * N * max(D, 16)
+    t_attn = (_ATTN_TC if tc else _ATTN) * N * N * max(D, 16)
     best_t, best_b = _model(H, W, S, dt, 1, t_attn), 1
     for B in (2, 3, 4, 5, 6, 8, 10, 12, 16):
         bands = _bands(H, B)
@@ -282,6 +405,7 @@ def _plan(H, W, S, dt, N, D):
     return best_b
 
 
+_ATTN_TC = 0.5e-12            # 同 _ATTN,Tensor Core 路徑
 _SIDE = _OUT = _MAIN = None
 _BAND = []                    # 每條 band 一個 stream(band 之間可同時跑,見下)
 
@@ -351,8 +475,16 @@ def solve(P, M, grid, coords, steps, dt):
     with torch.cuda.stream(main):
         Pd = _to_dev(P, np.float64)
         Md = _to_dev(M, np.float64)
+        N, D = P.shape
+        tc, tca = _use_tc(N, D), None
+        if tc:                                     # 抽樣估 Gmax:只用來選頭/尾門檻和路徑
+            rt = energy_budget(1.02 * float(np.abs(src[::max(1, H // 64), ::max(1, W // 64)]).max()), S, dt)
+            tc = rt > _TC_RMIN
+        T = Pd @ Md
+        if tc:
+            tca = TcAttention(Pd, T, math.sqrt(D), rt)      # 粗算先排進 GPU
         cd = _to_dev(coords, np.int64)
-        B = _plan(H, W, S, dt, P.shape[0], P.shape[1])
+        B = _plan(H, W, S, dt, N, D, tc)
         got = _host_out(H * W) if B > 1 else None
         if got is None:
             B = 1
@@ -361,18 +493,35 @@ def solve(P, M, grid, coords, steps, dt):
         g0 = torch.empty((H, W), dtype=torch.float64, device=_DEV)
         g1 = torch.empty((H, W), dtype=torch.float64, device=_DEV) if S > 0 else None
         side.wait_stream(main)
-        energy = attention_energy(Pd, Md)          # 只排進 GPU,不等它算完
-        if B > 1:
-            e_host = d2h_async(energy)
-            g_host = _solve_banded(src, cd, energy, S, dt, B, g0, g1, main, side, out, got)
-        else:
+        if tca is not None:
+            if tca.worth_it():
+                tca.run()
+            else:
+                tca = None
+        if tca is None:
+            energy = _attention_fp64(Pd, T, math.sqrt(D))      # 只排進 GPU,不等它算完
+        else:                                      # GPU 算 attention 時,host 算精確的 Gmax
+            lo, hi = torch.aminmax(torch.from_numpy(src))
+            energy = tca.finish(energy_budget(max(abs(lo.item()), abs(hi.item())), S, dt))
+
+        def rest():                                # grid H2D + scatter + stencil + D2H
+            if B > 1:
+                e_host = d2h_async(energy)
+                return _solve_banded(src, cd, energy, S, dt, B, g0, g1, main, side, out, got), e_host
             with torch.cuda.stream(side):
                 g0.copy_(torch.from_numpy(src), non_blocking=True)
             main.wait_stream(side)
             scatter_add(g0, cd, energy)
             e_host = d2h_async(energy)
-            g_host = d2h_async(stencil(g0, g1, S, dt))
+            return d2h_async(stencil(g0, g1, S, dt)), e_host
+
+        g_host, e_host = rest()
         main.synchronize()
+        # 先假設每一列都通過誤差上界,後面的工作直接排進 GPU,不讓 GPU 等 host;最後才看有沒有
+        # 沒通過的列。有的話(生成器的輸入很少發生)重算那些列,再從原始 grid 重做一次。
+        if tca is not None and tca.repair():
+            g_host, e_host = rest()
+            main.synchronize()
     err = _lib.lf_last_error()
     if err:
         raise RuntimeError(f"CUDA kernel launch failed (cudaError {err})")

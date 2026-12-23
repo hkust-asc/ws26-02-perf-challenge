@@ -1,11 +1,18 @@
 # wuallen57730 — LegacyFlow
 
-- **Stack:** `pytorch/2.6-cu124`, `cuda/12.4`, `gcc/13`. `build.sh` compiles `kernels.cu` with `nvcc -arch=sm_70` into `libkernels.so`, and `solution.py` loads it with `ctypes`. PyTorch handles only memory, streams and the cuBLAS DGEMM calls.
-- **Approach:** custom CUDA kernels. The grid, scores and energies stay in FP64. Only the `tanh`/`sin` reaction term of the stencil uses FP32, and only where the error bound below holds.
-  - Attention: I compute `T = P M` without the `1/√D` factor. Every path takes the raw dot product `T_i · P_j` and divides each score by `√D` with a correctly rounded division, the same way the reference computes `acc / sqrt(D)`. When the dot products are exact (integer inputs, for example), exactly tied scores stay tied. The path depends on `D`:
+- **Stack:** `pytorch/2.6-cu124`, `cuda/12.4`, `gcc/13`. `build.sh` compiles `kernels.cu` and `attn_tc.cu` with `nvcc -arch=sm_70` into `libkernels.so`, and `solution.py` loads it with `ctypes`. PyTorch handles only memory, streams and the cuBLAS DGEMM calls.
+- **Approach:** custom CUDA kernels. The grid and both outputs are FP64. Two places use lower precision, each with its own error bound: the coarse attention scores for large `N`, and the `tanh`/`sin` reaction term of the stencil. Work that does not meet its bound is done in FP64.
+  - Attention, FP64 paths: I compute `T = P M` without the `1/√D` factor. These paths take the raw dot product `T_i · P_j` and divide each score by `√D` with a correctly rounded division, the same way the reference computes `acc / sqrt(D)`. When the dot products are exact (integer inputs, for example), exactly tied scores stay tied. The path depends on `D`:
     - `D ≤ 16`: a fused kernel that never stores the N × N matrix. Softmax is shift-invariant, so each row is shifted by a Cauchy–Schwarz upper bound on its maximum. If any row's bound is more than 600 above its diagonal score, the call uses the cuBLAS path instead.
     - `16 < D ≤ 32`: a flash-style kernel with an online softmax that tracks the exact running maximum.
     - `D > 32`: cuBLAS computes the scores for a block of rows, a custom kernel replaces them in place with `exp(s − rowmax)` and sums each row, and a second DGEMM plus a normalisation gives the energy.
+  - Attention, Tensor Core path (`attn_tc.cu`; `32 < D ≤ 128`, `N ≤ 65536`, starting at `N = 4096`, `7168` or `12288` depending on `D`). The FP64 paths are still used when the error limit is very tight or many keys are expected to matter. Softmax is a weighted mean, so an error in a key's score matters only in proportion to that key's weight.
+    - `T/√D` and `P` are each split into two FP16 pieces. The leading pieces are integers scaled so that their products sum exactly in FP32 over each half of the columns.
+    - Volta's `mma` instruction computes coarse scores for all pairs. Keys far below the row maximum carry little weight and are pooled in low precision. The scores of the remaining head keys (about 3 to 4% of pairs at `D = 128`, about 19% at `D = 64`) are recomputed in FP64.
+    - Each row gets an upper bound on its error from the measured split residuals, the measured tail weight and the rounding budget. Rows above the limit, or with a NaN, are recomputed by the FP64 path.
+    - The limit accounts for cells where the deposits cancel a negative background, which leaves only the 1e-6 absolute allowance.
+    - NVIDIA does not document how `mma` rounds. The largest error found was about 3.8 · 2⁻²³ per instruction on a V100. The bound allows 6 · 2⁻²³.
+    - The scatter, stencil and download start before the check finishes. If any row was recomputed, they run again from the original grid.
   - Scatter-add: FP64 `atomicAdd`, so every particle in a shared cell adds its energy.
   - Stencil: temporal blocking, up to 4 steps per launch. Each block sweeps up its rows with every time level two rows behind the previous one, and recomputes a halo so blocks stay independent. Recent rows live in registers; left and right neighbours go through shared memory.
   - Reaction term: `-0.1 tanh(c) + 0.05 sin(c)` is evaluated in FP32 at `float(c)`, with a first-order correction for the rounding of `c`.
@@ -15,15 +22,15 @@
   - Transfers: large grids are split into row bands so that H2D, the stencil and D2H overlap.
     - Each band covers a parallelogram in (row, step) space, and the wrap-around triangle at row 0 is computed last. A band saves its edge rows at every step for the next band to read.
     - A time model picks the number of bands. It uses the PCIe bandwidth measured on the first call, because an x4 and an x16 link need different choices.
-    - Outputs come back in reused pinned host buffers. A buffer is reused only after the caller has dropped every array or view that points into it.
+    - Outputs come back in reused pinned host buffers when one is free. A buffer is reused only after the caller has dropped every array or view that points into it.
 - **Public results (`v100_pcie`, `eval.py --suite public --trials 5`):**
   - `smoke`, `public_small`, `public_medium`, `public_bench`: all PASS (max abs error 3.76e-9, max rel error 8.81e-5, the latter in cells whose reference is close to zero)
-  - `public_bench` median wall time: 1.80 ms
+  - `public_bench` median wall time: 1.84 ms. Its `N` is too small for the Tensor Core path.
 - **Other checks:**
-  - On my larger synthetic suite (attention-heavy N=8192, D=128; diffusion-heavy 2048² × 100 steps; collision-heavy N=16384 hotspot), the total on the same card is about 40 ms, down from about 45 ms for my first submission.
+  - Synthetic suites on the same card, compared with my previous commit: attention-heavy N=16384, D=128 fell from 36.6 to 17.7 ms, and a three-workload total from about 59 to 39 ms.
+  - 4,423 random cases, including `N` up to 65536 and grids set to cancel the deposits exactly, against an independent FP64 reference: no failures. The Tensor Core path handled 407 of the 1,015 cases with `N ≥ 4096`, and all 3,408 smaller cases, where I forced it on. The true row error stayed below 0.61 of its computed bound. Inputs constructed to stress the bound reached 0.81.
   - 48 large-`N` cases (`N` from 8192 to 20000, `D` from 8 to 128) and grids up to 40000 columns wide all pass.
-  - The highest share of the tolerance used in an adversarial sweep of the stencil was 1.3%.
-- **Notes / AI usage:** I developed this with AI assistance (Claude Code), reviewed the design and can explain each part. These edge cases pass `--verify-hack` (`HACK DEFENDED`):
+- **Notes / AI usage:** I developed this with AI assistance (Claude Code), reviewed the design and can explain each part. The idea of computing attention scores on Tensor Cores from split FP16 values, and recomputing the important keys in FP64, came from reading the public submissions in PR #2 and PR #10. I did not copy their code. These edge cases pass `--verify-hack` (`HACK DEFENDED`):
   - the provided `example_hack.npz`;
   - 512 particles in one cell;
   - `steps = 0`;
