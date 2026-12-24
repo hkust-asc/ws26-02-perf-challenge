@@ -9,16 +9,16 @@
 
 // A large cancellation can make even FP64 GEMM change the winner.
 // Match both rounding points in the scalar product and its summation order.
-FLOW_INLINE double ordered_score(const double* pi, const double* pj, const double* m,
-                                 int d, double root_d) {
+FLOW_INLINE double ordered_score(const double* pi, const double* pj, const double* m, int d,
+                                 double root_d) {
     double s = 0;
     for (int a = 0; a < d; ++a) {
         for (int b = 0; b < d; ++b) {
-            const double v = pi[a] * m[a*d+b];
+            const double v = pi[a] * m[a * d + b];
 #ifdef __CUDA_ARCH__
             s = __dadd_rn(s, __dmul_rn(v, pj[b]));
 #else
-            s += v * pj[b];  // host build disables multiply-add contraction
+            s += v * pj[b]; // host build disables multiply-add contraction
 #endif
         }
     }
@@ -31,7 +31,7 @@ static __host__ __device__ __noinline__
 #else
 inline
 #endif
-double wide_reaction(double x) {
+    double wide_reaction(double x) {
     return -0.1 * tanh(x) + 0.05 * sin(x);
 }
 
@@ -56,8 +56,7 @@ FLOW_INLINE double reaction(double x) {
     return x * p;
 }
 
-FLOW_INLINE double advance(double x, double up, double down, double left,
-                           double right, double dt) {
+FLOW_INLINE double advance(double x, double up, double down, double left, double right, double dt) {
     const double lap = up + down + left + right - 4.0 * x;
     return x + dt * (0.2 * lap + reaction(x));
 }

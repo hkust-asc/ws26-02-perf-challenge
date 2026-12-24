@@ -8,8 +8,24 @@
 #include "accuracy.h"
 
 #ifdef FLOW_CUDA
-const char* run_gpu(const double*, const double*, const double*, const int64_t*,
-                    int, int, int, int, int, double, double*, double*, const Accuracy&);
+#include "packing.h"
+#include "compact.h"
+
+void expand_output(const unsigned char* input, double* out, int count) {
+    compact::expand(input, out, count);
+}
+#include "upload_queue.h"
+bool queue_grid(const double* src, unsigned char* ring, int count, int chunk, void* context,
+                Transfer transfer) {
+    return host::upload_queue<3>(
+        src, ring, count, chunk, 3, [=](int slot) { transfer(context, slot, 0, 0); },
+        [=](int slot, int first, int size) { transfer(context, slot, first, size); });
+}
+bool pack_features(const double* p, unsigned char* dst, int count) {
+    return host::pack<4>(p, dst, count, 3);
+}
+const char* run_gpu(const double*, const double*, const double*, const int64_t*, int, int, int, int, int,
+                    double, double*, double*);
 #elif defined(__APPLE__)
 #include <Accelerate/Accelerate.h>
 #else
@@ -23,7 +39,7 @@ void ordered_energy(const double* p, const double* m, int n, int d, double* e) {
     const double scale = std::sqrt(double(d));
     for (int i = 0; i < n; ++i) {
         for (int j = 0; j < n; ++j)
-            weights[j] = ordered_score(p + size_t(i)*d, p + size_t(j)*d, m, d, scale);
+            weights[j] = ordered_score(p + size_t(i) * d, p + size_t(j) * d, m, d, scale);
         double peak = *std::max_element(weights.begin(), weights.end()), sum = 0;
         for (double& value : weights) {
             value = std::exp(value - peak);
@@ -34,7 +50,7 @@ void ordered_energy(const double* p, const double* m, int n, int d, double* e) {
         double energy = 0;
         for (int k = 0; k < d; ++k) {
             double u = 0;
-            for (int j = 0; j < n; ++j) u += weights[j] * p[j*d+k];
+            for (int j = 0; j < n; ++j) u += weights[j] * p[j * d + k];
             energy += u * u;
         }
         e[i] = energy;
@@ -44,67 +60,65 @@ void ordered_energy(const double* p, const double* m, int n, int d, double* e) {
 // Local CPU build. Keep the same row-major products as in the CUDA version.
 void blas_energy(const double* p, const double* m, int n, int d, double* e) {
     const int rows = std::min(n, 512);
-    std::vector<double> q(size_t(rows)*d), s(size_t(rows)*n), u(size_t(rows)*d);
+    std::vector<double> q(size_t(rows) * d), s(size_t(rows) * n), u(size_t(rows) * d);
     for (int off = 0; off < n; off += rows) {
         const int r = std::min(n - off, rows);
-        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, r, d, d, 1.0,
-                    p + size_t(off)*d, d, m, d, 0.0, q.data(), d);
-        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, r, n, d, 1.0 / std::sqrt(d),
-                    q.data(), d, p, d, 0.0, s.data(), n);
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, r, d, d, 1.0, p + size_t(off) * d, d, m, d,
+                    0.0, q.data(), d);
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, r, n, d, 1.0 / std::sqrt(d), q.data(), d, p, d,
+                    0.0, s.data(), n);
         for (int i = 0; i < r; ++i) {
-            double* a = s.data() + size_t(i)*n;
-            const double peak = *std::max_element(a, a+n);
+            double* a = s.data() + size_t(i) * n;
+            const double peak = *std::max_element(a, a + n);
             double sum = 0;
-            for (int j = 0; j < n; ++j) sum += a[j] = std::exp(a[j]-peak);
+            for (int j = 0; j < n; ++j) sum += a[j] = std::exp(a[j] - peak);
             for (int j = 0; j < n; ++j) a[j] /= sum;
         }
-        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, r, d, n, 1.0,
-                    s.data(), n, p, d, 0.0, u.data(), d);
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, r, d, n, 1.0, s.data(), n, p, d, 0.0,
+                    u.data(), d);
         for (int i = 0; i < r; ++i) {
             double energy = 0;
-            for (int a = 0; a < d; ++a) energy += u[i*d+a] * u[i*d+a];
-            e[off+i] = energy;
+            for (int a = 0; a < d; ++a) energy += u[i * d + a] * u[i * d + a];
+            e[off + i] = energy;
         }
     }
 }
 
-void host_field(const double* grid, const int64_t* coords, const double* energy,
-                int n, int h, int w, int steps, double dt, double* out) {
+void host_field(const double* grid, const int64_t* coords, const double* energy, int n, int h, int w,
+                int steps, double dt, double* out) {
     const size_t count = size_t(h) * w;
     if (dt == 0) steps = 0;
     std::vector<double> tmp(steps ? count : 0);
     double* cur = steps % 2 ? tmp.data() : out;
     double* dst = steps % 2 ? out : tmp.data();
     std::memcpy(cur, grid, count * sizeof(double));
-    for (int i = 0; i < n; ++i)
-        cur[coords[2*i] * w + coords[2*i+1]] += energy[i];
+    for (int i = 0; i < n; ++i) cur[coords[2 * i] * w + coords[2 * i + 1]] += energy[i];
     for (int t = 0; t < steps; ++t) {
         for (int r = 0; r < h; ++r) {
             const double* row = cur + size_t(r) * w;
-            const double* top = cur + size_t(r == 0 ? h-1 : r-1) * w;
-            const double* bot = cur + size_t(r+1 == h ? 0 : r+1) * w;
+            const double* top = cur + size_t(r == 0 ? h - 1 : r - 1) * w;
+            const double* bot = cur + size_t(r + 1 == h ? 0 : r + 1) * w;
             for (int x = 0; x < w; ++x)
-                dst[size_t(r)*w + x] = advance(row[x], top[x], bot[x],
-                    row[x == 0 ? w-1 : x-1], row[x+1 == w ? 0 : x+1], dt);
+                dst[size_t(r) * w + x] = advance(row[x], top[x], bot[x], row[x == 0 ? w - 1 : x - 1],
+                                                 row[x + 1 == w ? 0 : x + 1], dt);
         }
         std::swap(cur, dst);
     }
 }
-}  // namespace
+} // namespace
 #endif
 
-extern "C" const char* flow(const double* p, const double* m, const double* grid,
-                            const int64_t* coords, int n, int d, int h, int w,
-                            int steps, double dt, double* out, double* energy) {
+extern "C" const char* flow(const double* p, const double* m, const double* grid, const int64_t* coords,
+                            int n, int d, int h, int w, int steps, double dt, double* out, double* energy) {
     try {
-        const Accuracy accuracy(p, m, n, d);
 #ifdef FLOW_CUDA
-        return run_gpu(p, m, grid, coords, n, d, h, w, steps, dt, out, energy, accuracy);
+        return run_gpu(p, m, grid, coords, n, d, h, w, steps, dt, out, energy);
 #else
+        const Accuracy accuracy(p, m, n, d);
         bool ordered = accuracy.start_ordered();
         if (!ordered) {
             blas_energy(p, m, n, d, energy);
-            const double negative = -*std::min_element(grid, grid + size_t(h)*w);
+            const double negative = -*std::min_element(grid, grid + size_t(h) * w);
             ordered = accuracy.needs_refinement(energy, coords, n, w, steps, dt, negative);
         }
         if (ordered) ordered_energy(p, m, n, d, energy);

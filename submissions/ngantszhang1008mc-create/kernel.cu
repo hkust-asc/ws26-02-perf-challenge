@@ -1,18 +1,34 @@
 #include <cuda_runtime.h>
 #include <math_constants.h>
+#include <cuda_fp16.h>
 #include <cublas_v2.h>
 #include <algorithm>
 #include <cstdint>
 #include <utility>
 #include "flow_math.h"
 #include "accuracy.h"
+#include "compact.h"
+
+void expand_output(const unsigned char*, double*, int);
+
+#include "upload_queue.h"
+bool pack_features(const double*, unsigned char*, int);
+
+extern "C" void* allocate_host(size_t bytes) {
+    void* p = nullptr;
+    if (cudaMallocHost(&p, bytes) == cudaSuccess) return p;
+    cudaGetLastError();
+    return nullptr;
+}
+extern "C" void free_host(void* p) {
+    cudaFreeHost(p);
+}
 
 namespace {
 constexpr unsigned full = 0xffffffffu;
 
-template<bool Max>
-__device__ __forceinline__ double warp_reduce(double x) {
-    #pragma unroll
+template <bool Max> __device__ __forceinline__ double warp_reduce(double x) {
+#pragma unroll
     for (int lane = 16; lane; lane /= 2) {
         double y = __shfl_xor_sync(full, x, lane);
         x = Max ? fmax(x, y) : x + y;
@@ -22,8 +38,7 @@ __device__ __forceinline__ double warp_reduce(double x) {
 
 // All warps read the same small array of partial reductions. The max and
 // sum use distinct arrays so a fast warp cannot overwrite another's input.
-template<bool Max>
-__device__ __forceinline__ double block_reduce(double x, double* partial) {
+template <bool Max> __device__ __forceinline__ double block_reduce(double x, double* partial) {
     int lane = threadIdx.x % 32;
     x = warp_reduce<Max>(x);
     if (lane == 0) partial[threadIdx.x / 32] = x;
@@ -35,30 +50,28 @@ __device__ __forceinline__ double block_reduce(double x, double* partial) {
 // Restore the reference order for significant weights when large products
 // make score cancellation a risk. The reduction synchronizes all reads
 // before the block overwrites any part of the row.
-__global__ void refine(double* scores, const double* p, const double* m, int offset,
-                       int n, int d, double root_d, double margin) {
+__global__ void refine(double* scores, const double* p, const double* m, int offset, int n, int d,
+                       double root_d, double margin) {
     __shared__ double partial[32];
-    double* row = scores + size_t(blockIdx.x)*n;
-    const double* pi = p + size_t(offset + blockIdx.x)*d;
+    double* row = scores + size_t(blockIdx.x) * n;
+    const double* pi = p + size_t(offset + blockIdx.x) * d;
     double peak = -CUDART_INF;
     for (int j = threadIdx.x; j < n; j += blockDim.x) peak = fmax(peak, row[j]);
     const double threshold = block_reduce<true>(peak, partial) - margin;
     for (int j = threadIdx.x; j < n; j += blockDim.x)
-        if (row[j] >= threshold)
-            row[j] = ordered_score(pi, p + size_t(j)*d, m, d, root_d);
+        if (row[j] >= threshold) row[j] = ordered_score(pi, p + size_t(j) * d, m, d, root_d);
 }
 
 // Each block owns one contiguous row. Keep the row in registers when it
 // fits. Very long rows use the same reductions with a streaming pass.
-template<int Items>
-__global__ void softmax(double* scores, int n) {
+template <int Items> __global__ void softmax(double* scores, int n) {
     __shared__ double peaks[32], sums[32];
     double* row = scores + size_t(blockIdx.x) * n;
     double v[Items ? Items : 1];
     double peak = -CUDART_INF, sum = 0;
     int tid = threadIdx.x;
     if constexpr (Items) {
-        #pragma unroll
+#pragma unroll
         for (int k = 0; k < Items; ++k) {
             int j = tid + k * blockDim.x;
             v[k] = j < n ? row[j] : -CUDART_INF;
@@ -69,7 +82,7 @@ __global__ void softmax(double* scores, int n) {
     }
     peak = block_reduce<true>(peak, peaks);
     if constexpr (Items) {
-        #pragma unroll
+#pragma unroll
         for (int k = 0; k < Items; ++k) {
             v[k] = exp(v[k] - peak);
             sum += v[k];
@@ -83,7 +96,7 @@ __global__ void softmax(double* scores, int n) {
     }
     const double inv = 1.0 / block_reduce<false>(sum, sums);
     if constexpr (Items) {
-        #pragma unroll
+#pragma unroll
         for (int k = 0; k < Items; ++k) {
             int j = tid + k * blockDim.x;
             if (j < n) row[j] = v[k] * inv;
@@ -91,6 +104,20 @@ __global__ void softmax(double* scores, int n) {
     } else {
         for (int j = tid; j < n; j += blockDim.x) row[j] *= inv;
     }
+}
+
+void check(cudaError_t status);
+
+void normalize_rows(double* scores, int rows, int n, cudaStream_t stream) {
+    if (n <= 1024)
+        softmax<4><<<rows, 256, 0, stream>>>(scores, n);
+    else if (n <= 4096)
+        softmax<16><<<rows, 256, 0, stream>>>(scores, n);
+    else if (n <= 8192)
+        softmax<16><<<rows, 512, 0, stream>>>(scores, n);
+    else
+        softmax<0><<<rows, 256, 0, stream>>>(scores, n);
+    check(cudaGetLastError());
 }
 
 __global__ void energy_norm(const double* u, double* energy, int n, int d) {
@@ -109,65 +136,62 @@ __global__ void energy_norm(const double* u, double* energy, int n, int d) {
 __global__ void negative_bound(const double* field, size_t size, double* bounds) {
     __shared__ double partial[32];
     double x = 0;
-    for (size_t i = blockIdx.x*blockDim.x + threadIdx.x; i < size; i += gridDim.x*blockDim.x)
+    for (size_t i = blockIdx.x * blockDim.x + threadIdx.x; i < size; i += gridDim.x * blockDim.x)
         x = fmax(x, -field[i]);
     x = block_reduce<true>(x, partial);
     if (!threadIdx.x) bounds[blockIdx.x] = x;
 }
 
-__global__ void deposit(double* grid, const int64_t* coords, const double* energy,
-                        int n, int w) {
+__global__ void deposit(double* grid, const int64_t* coords, const double* energy, int n, int w) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < n) atomicAdd(grid + coords[2*i] * w + coords[2*i+1], energy[i]);
+    if (i < n) atomicAdd(grid + coords[2 * i] * w + coords[2 * i + 1], energy[i]);
 }
 
 __device__ __forceinline__ int wrap(int i, int size) {
-    if (i < 0) return i + size;  // Only -1 or -2, except on a singleton axis.
+    if (i < 0) return i + size; // Only -1 or -2, except on a singleton axis.
     return i < size ? i : i % size;
 }
 
 // One warp owns a strip. A t-cell halo lets it perform t Jacobi steps
 // before writing any results. Lanes in the halo must join every shuffle.
-// Rows shrink in place: j is read before it can be overwritten by j+1.
-template<int T, int Rows>
-__global__ void stencil(const double* __restrict__ src, double* __restrict__ dst,
-                        int h, int w, double dt) {
-    constexpr int width = 32 - 2*T;
+// Each iteration reads the old row before overwriting it.
+template <int T, int Rows>
+__global__ void stencil(const double* __restrict__ src, double* __restrict__ dst, int h, int w, double dt) {
+    constexpr int width = 32 - 2 * T;
     int lane = threadIdx.x % 32;
     int y = (blockIdx.y * (blockDim.x / 32) + threadIdx.x / 32) * Rows;
     if (y >= h) return;
     int x = int(blockIdx.x) * width + lane - T;
     int col = w == 1 ? 0 : wrap(x, w);
-    int row = h == 1 ? 0 : wrap(y-T, h);
-    double cells[Rows + 2*T];
-    #pragma unroll
-    for (int j = 0; j < Rows + 2*T; ++j) {
+    int row = h == 1 ? 0 : wrap(y - T, h);
+    double cells[Rows + 2 * T];
+#pragma unroll
+    for (int j = 0; j < Rows + 2 * T; ++j) {
         cells[j] = src[size_t(row) * w + col];
         if (++row == h) row = 0;
     }
-    #pragma unroll
+#pragma unroll
     for (int t = T; t > 0; --t) {
-        #pragma unroll
-        for (int j = 0; j < Rows + 2*t - 2; ++j) {
-            double c = cells[j+1];
+#pragma unroll
+        for (int j = 0; j < Rows + 2 * t - 2; ++j) {
+            double c = cells[j + 1];
             double left = __shfl_up_sync(full, c, 1);
             double right = __shfl_down_sync(full, c, 1);
-            cells[j] = advance(c, cells[j], cells[j+2], left, right, dt);
+            cells[j] = advance(c, cells[j], cells[j + 2], left, right, dt);
         }
     }
-    if (lane >= T && lane < 32-T && x < w) {
-        #pragma unroll
+    if (lane >= T && lane < 32 - T && x < w) {
+#pragma unroll
         for (int j = 0; j < Rows; ++j)
-            if (y+j < h) dst[size_t(y+j)*w + x] = cells[j];
+            if (y + j < h) dst[size_t(y + j) * w + x] = cells[j];
     }
 }
 
-template<int T>
-void launch_stencil(const double* src, double* dst, int h, int w, double dt,
-                    cudaStream_t stream) {
-    constexpr int rows = 8, warps = 4, width = 32-2*T;
-    dim3 blocks((w+width-1)/width, (h+rows*warps-1)/(rows*warps));
-    stencil<T, rows><<<blocks, 32*warps, 0, stream>>>(src, dst, h, w, dt);
+template <int T>
+void launch_stencil(const double* src, double* dst, int h, int w, double dt, cudaStream_t stream) {
+    constexpr int rows = 8, warps = 4, width = 32 - 2 * T;
+    dim3 blocks((w + width - 1) / width, (h + rows * warps - 1) / (rows * warps));
+    stencil<T, rows><<<blocks, 32 * warps, 0, stream>>>(src, dst, h, w, dt);
 }
 
 void check(cudaError_t status) {
@@ -177,17 +201,18 @@ void check(cublasStatus_t status) {
     if (status != CUBLAS_STATUS_SUCCESS) throw cublasGetStatusString(status);
 }
 
-template<class T = double>
-struct Buffer {
+template <class T = double> struct Buffer {
     T* ptr = nullptr;
     size_t capacity = 0;
-    ~Buffer() { if (ptr) cudaFree(ptr); }
+    ~Buffer() {
+        if (ptr) cudaFree(ptr);
+    }
     T* reserve(size_t count) {
         if (count > capacity) {
             if (ptr) check(cudaFree(ptr));
             ptr = nullptr;
             capacity = 0;
-            check(cudaMalloc(&ptr, count*sizeof(T)));
+            check(cudaMalloc(&ptr, count * sizeof(T)));
             capacity = count;
         }
         return ptr;
@@ -214,86 +239,82 @@ struct Workspace {
     }
 };
 
-void compute(Workspace& ws, const double* p, const double* m, const double* grid,
-             const int64_t* coords, int n, int d, int h, int w, int steps, double dt,
-             double* out, double* energy, const Accuracy& accuracy) {
-    const size_t nd = size_t(n)*d, dd = size_t(d)*d, cells = size_t(h)*w;
+#include "grid.cuh"
+#include "attention.cuh"
+#include "sites.cuh"
+#include "pipeline.cuh"
+
+void compute(Workspace& ws, const double* p, const double* m, const double* grid, const int64_t* coords,
+             int n, int d, int h, int w, int steps, double dt, double* out, double* energy,
+             const Accuracy& accuracy) {
+    const size_t nd = size_t(n) * d, dd = size_t(d) * d, cells = size_t(h) * w;
     // Limit the quadratic temporary to ~1 GiB, tiling whole query rows.
     constexpr size_t budget = (size_t(1) << 30) / sizeof(double);
-    const int tile = std::min(n, std::max(1, int(budget/n)));
+    const int tile = std::min(n, std::max(1, int(budget / n)));
     auto stream = ws.stream;
     auto blas = ws.blas;
     double* P = ws.p.reserve(nd);
     double* M = ws.m.reserve(dd);
     double* Q = ws.q.reserve(nd);
-    double* S = ws.scores.reserve(size_t(tile)*n);
+    double* S = ws.scores.reserve(size_t(tile) * n);
     double* U = ws.u.reserve(nd);
     double* E = ws.energy.reserve(n);
     double* cur = ws.field.reserve(cells);
     double* next = ws.next.reserve(cells);
-    auto* ij = ws.coords.reserve(size_t(2)*n);
+    auto* ij = ws.coords.reserve(size_t(2) * n);
     constexpr int max_blocks = 256;
-    const int blocks = int(std::min<size_t>(max_blocks, (cells+255)/256));
+    const int blocks = int(std::min<size_t>(max_blocks, (cells + 255) / 256));
     double* bounds = ws.bounds.reserve(blocks);
     double negatives[max_blocks];
 
-    check(cudaMemcpyAsync(P, p, nd*sizeof(double), cudaMemcpyHostToDevice, stream));
-    check(cudaMemcpyAsync(M, m, dd*sizeof(double), cudaMemcpyHostToDevice, stream));
-    const double one = 1.0, zero = 0.0, scale = 1.0/std::sqrt(double(d));
+    check(cudaMemcpyAsync(P, p, nd * sizeof(double), cudaMemcpyHostToDevice, stream));
+    check(cudaMemcpyAsync(M, m, dd * sizeof(double), cudaMemcpyHostToDevice, stream));
+    const double one = 1.0, zero = 0.0, scale = 1.0 / std::sqrt(double(d));
 
     // cuBLAS sees the transpose of each row-major matrix:
     // Q^T = M^T P^T, S^T = P Q^T/sqrt(d), U^T = P^T softmax(S)^T.
-    check(cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_N, d, n, d,
-                      &one, M, d, P, d, &zero, Q, d));
+    check(cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_N, d, n, d, &one, M, d, P, d, &zero, Q, d));
     auto attention = [&](double margin) {
         for (int off = 0; off < n; off += tile) {
-            const int r = std::min(tile, n-off);
-            check(cublasDgemm(blas, CUBLAS_OP_T, CUBLAS_OP_N, n, r, d,
-                              &scale, P, d, Q+size_t(off)*d, d, &zero, S, n));
+            const int r = std::min(tile, n - off);
+            check(cublasDgemm(blas, CUBLAS_OP_T, CUBLAS_OP_N, n, r, d, &scale, P, d, Q + size_t(off) * d, d,
+                              &zero, S, n));
             if (margin > 0) {
                 refine<<<r, 256, 0, stream>>>(S, P, M, off, n, d, std::sqrt(double(d)), margin);
                 check(cudaGetLastError());
             }
-            if (n <= 256 * 4)
-                softmax<4><<<r, 256, 0, stream>>>(S, n);
-            else if (n <= 256 * 16)
-                softmax<16><<<r, 256, 0, stream>>>(S, n);
-            else if (n <= 512 * 16)
-                softmax<16><<<r, 512, 0, stream>>>(S, n);
-            else
-                softmax<0><<<r, 256, 0, stream>>>(S, n);
-            check(cudaGetLastError());
-            check(cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_N, d, r, n,
-                              &one, P, d, S, n, &zero, U+size_t(off)*d, d));
+            normalize_rows(S, r, n, stream);
+            check(cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_N, d, r, n, &one, P, d, S, n, &zero,
+                              U + size_t(off) * d, d));
         }
-        energy_norm<<<(n+7)/8, 256, 0, stream>>>(U, E, n, d);
+        energy_norm<<<(n + 7) / 8, 256, 0, stream>>>(U, E, n, d);
         check(cudaGetLastError());
     };
     const bool ordered = accuracy.start_ordered();
     attention(ordered ? accuracy.margin() : 0);
 
     // The initial field transfer can overlap the queued attention work.
-    check(cudaMemcpyAsync(cur, grid, cells*sizeof(double), cudaMemcpyHostToDevice, ws.copy));
-    check(cudaMemcpyAsync(ij, coords, size_t(2)*n*sizeof(int64_t), cudaMemcpyHostToDevice, ws.copy));
+    check(cudaMemcpyAsync(cur, grid, cells * sizeof(double), cudaMemcpyHostToDevice, ws.copy));
+    check(cudaMemcpyAsync(ij, coords, size_t(2) * n * sizeof(int64_t), cudaMemcpyHostToDevice, ws.copy));
     if (!ordered) {
         negative_bound<<<blocks, 256, 0, ws.copy>>>(cur, cells, bounds);
         check(cudaGetLastError());
-        check(cudaMemcpyAsync(negatives, bounds, blocks*sizeof(double), cudaMemcpyDeviceToHost, ws.copy));
+        check(cudaMemcpyAsync(negatives, bounds, blocks * sizeof(double), cudaMemcpyDeviceToHost, ws.copy));
     }
     auto read_energy = [&] {
-        check(cudaMemcpyAsync(energy, E, size_t(n)*sizeof(double), cudaMemcpyDeviceToHost, stream));
+        check(cudaMemcpyAsync(energy, E, size_t(n) * sizeof(double), cudaMemcpyDeviceToHost, stream));
     };
     read_energy();
     check(cudaStreamSynchronize(ws.copy));
     if (!ordered) {
         check(cudaStreamSynchronize(stream));
-        double negative = *std::max_element(negatives, negatives+blocks);
+        double negative = *std::max_element(negatives, negatives + blocks);
         if (accuracy.needs_refinement(energy, coords, n, w, steps, dt, negative)) {
             attention(accuracy.margin());
             read_energy();
         }
     }
-    deposit<<<(n+255)/256, 256, 0, stream>>>(cur, ij, E, n, w);
+    deposit<<<(n + 255) / 256, 256, 0, stream>>>(cur, ij, E, n, w);
     check(cudaGetLastError());
     if (dt != 0.0) {
         while (steps >= 2) {
@@ -307,20 +328,21 @@ void compute(Workspace& ws, const double* p, const double* m, const double* grid
         }
         check(cudaGetLastError());
     }
-    check(cudaMemcpyAsync(out, cur, cells*sizeof(double), cudaMemcpyDeviceToHost, stream));
+    check(cudaMemcpyAsync(out, cur, cells * sizeof(double), cudaMemcpyDeviceToHost, stream));
     check(cudaStreamSynchronize(stream));
 }
-}  // namespace
+} // namespace
 
-const char* run_gpu(const double* p, const double* m, const double* grid,
-                    const int64_t* coords, int n, int d, int h, int w, int steps,
-                    double dt, double* out, double* energy, const Accuracy& accuracy) {
+const char* run_gpu(const double* p, const double* m, const double* grid, const int64_t* coords, int n,
+                    int d, int h, int w, int steps, double dt, double* out, double* energy) {
     try {
         static thread_local Workspace ws;
+        if (pipeline(ws, p, m, grid, coords, n, d, h, w, steps, dt, out, energy)) return nullptr;
+        const Accuracy accuracy(p, m, n, d);
         compute(ws, p, m, grid, coords, n, d, h, w, steps, dt, out, energy, accuracy);
         return nullptr;
     } catch (const char* error) {
-        cudaDeviceSynchronize();  // Finish any outstanding transfers before returning.
+        cudaDeviceSynchronize(); // Finish any outstanding transfers before returning.
         return error;
     }
 }
