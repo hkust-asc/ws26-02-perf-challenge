@@ -1,0 +1,21 @@
+# wylited — LegacyFlow
+
+- **Stack:** `python/3.12-sci`, `cuda/12.4` (builds a C++17 / CUDA `sm_70` / OpenMP / AVX2 shared library `_legacyflow.so` via `build.sh`, loaded with `ctypes` in `solution.py`)
+- **Approach:**
+  - **Particle energy (Attention):**
+    - For `D <= 64` and `N >= 4096`: exact-FP64 fused FlashAttention (`SHIFT` / `ONLINE` streaming variants) with zero `N x N` global memory traffic.
+    - For larger `D <= 256` (`N^2 * D > 1.5e8`): Engine 1 uses a folded single `cublasGemmEx` (`K = 6 * D_pad`) 3-slice Ozaki Tensor Core score GEMM emitting `s = hi + 2^-10 * lo` (for `S_max = 512`) into a single FP32 score buffer, with exact dyadic `S_max` power-of-two scaling (`ozaki_smax_for_D`), Expanding-L streamed-`P` overlap, a single-pass streaming softmax epilogue with in-pass row max (`ozaki_splitsm_stream_kernel`), and Split-U value reduction (`SPLIT_U_THR = 7`) plus exact FP64 top-entry evaluation.
+    - Per-row runtime guards (`mass_bad` comparing exact FP64 top mass against the stream kernel's accrued top mass, `top_trunc` tracking true top-entry count against `MAX_TOP_PER_ROW`, plus analytic error bound checks) route unsafe rows to deferred cuBLAS FP64 recompute, with Engine 2 (exact FP64 strip GEMM) fallback for small/edge shapes or overflow (`d_top_ovf`).
+  - **Energy scatter-add:** Warp-aggregated FP64 hash scatter-add into occupied grid cells.
+  - **Periodic 5-point stencil:** Adaptive full-duplex B-panel time-skewed `K = 8` FP32 stencil (`skew_plan = 4`, falling back to `skew_plan = 2` if `(W & 7) != 0`), two-band / full FP32 stencil for medium grids, and exact FP64 stencil (`K = 4/2/1`) for small or fallback cases.
+  - **Host/device transfers & runtime:** Asymmetric AVX2/OpenMP grid codecs (`int24` H2D with L2-aware temporal vs non-temporal store policy; `c20` D2H companding), RAII `D2HScopeGuard` with acquire/release worker cancellation, `_SOLVE_LOCK` serialization, and a refcount-safe, lock-protected, pre-faulted 4-slot 64-byte-aligned output pool (`<= 128 MiB`/slot).
+- **Public results (`v100_pcie`, PCIe Gen3 x4, `eval.py --solution submissions/wylited/solution.py --suite public --trials 5`, clean-room build from source):**
+  - `smoke` `(16, 8, 16, 16, 3)`: PASS (`4.53 ms`, `max_abs = 4.52e-06`, `max_rel = 7.28e-07`)
+  - `public_small` `(128, 24, 96, 96, 6)`: PASS (`2.22 ms`, `max_abs = 3.76e-06`, `max_rel = 3.97e-05`)
+  - `public_medium` `(256, 32, 128, 128, 10)`: PASS (`0.45 ms`, `max_abs = 2.56e-05`, `max_rel = 1.72e-03`)
+  - `public_bench` `(1024, 64, 512, 512, 20)`: PASS (`3.27 ms`, `max_abs = 1.04e-05`, `max_rel = 2.58e-03`)
+  - Steady-state `public_bench` trials: `2.20, 2.18, 1.19, 1.18, 1.18 ms` — median wall time: **`1.19 ms`**
+  - Compiler warnings: only 4 pre-existing `nvcc` `#177-D` unused-function warnings; no binaries included.
+- **Notes / AI usage:**
+  - AI tools were used to assist development, code auditing, and verification.
+  - Edge cases verified in the same clean-room V100 run: `--verify-hack` (`example_hack.npz` duplicate coordinates: `[HACK DEFENDED]`, `max_abs = 2.91e-11`, `max_rel = 6.66e-15`), `steps=0`, non-contiguous transposed/Fortran-order inputs with zero input mutation, retained `out_grid` view across consecutive identical-shape calls, odd grid dimensions `(131, 137)` with `steps=20`, `M=0` uniform scores `(256, 32)`, and non-negative `P >= 0, M >= 0` `(512, 64)`.
