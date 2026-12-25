@@ -1,11 +1,13 @@
 """
-Optimized C++/CUDA (sm_70 V100) + OpenMP AVX2 implementation for Operation LegacyFlow.
+Optimized C++/CUDA (sm_70 V100) + OpenMP AVX2 implementation for Operation LegacyFlow (v12).
 """
 
+import atexit
 import ctypes
 import os
-import sys
 import threading
+from collections import deque
+from weakref import finalize
 import numpy as np
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -15,7 +17,16 @@ _lib = ctypes.CDLL(_LIB_PATH)
 _lib.lf_init.argtypes = []
 _lib.lf_init.restype = ctypes.c_int
 
-_lib.lf_solve.argtypes = [
+_lib.lf_shutdown.argtypes = []
+_lib.lf_shutdown.restype = None
+
+_lib.lf_alloc_pinned_output.argtypes = [ctypes.c_size_t]
+_lib.lf_alloc_pinned_output.restype = ctypes.c_void_p
+
+_lib.lf_free_pinned_output.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+_lib.lf_free_pinned_output.restype = None
+
+_lib.lf_solve_ex.argtypes = [
     ctypes.c_void_p,  # P
     ctypes.c_void_p,  # M
     ctypes.c_void_p,  # grid
@@ -28,51 +39,54 @@ _lib.lf_solve.argtypes = [
     ctypes.c_double,  # dt
     ctypes.c_void_p,  # out_grid
     ctypes.c_void_p,  # out_energy
+    ctypes.c_int,     # out_pinned
 ]
-_lib.lf_solve.restype = ctypes.c_int
+_lib.lf_solve_ex.restype = ctypes.c_int
 
 _rc = _lib.lf_init()
 if _rc != 0:
     raise RuntimeError(f"lf_init failed with code {_rc}")
 
+atexit.register(_lib.lf_shutdown)
 
 _POOL_LOCK = threading.Lock()
 _SOLVE_LOCK = threading.Lock()
-_POOL_SLOTS = []
-_POOL_MAX_SLOTS = 4
-_POOL_MAX_ELEMS = 16_777_216  # 128 MiB per slot max (<= 512 MiB total)
+_FREE_BUFFERS = deque(maxlen=4)
+_MIN_PINNED_BYTES = 1 << 20    # 1 MiB
+_MAX_PINNED_BYTES = 256 << 20  # 256 MiB
+_DISABLE_PINNED = os.getenv("LF_NO_PINNED_OUT") == "1"
 
 
-def _alloc_aligned_grid(n_grid, H, W):
-    need = n_grid + 8
-    if n_grid <= _POOL_MAX_ELEMS:
+def _alloc_out_grid(shape, n_grid):
+    nbytes = n_grid * 8
+    if _DISABLE_PINNED or nbytes < _MIN_PINNED_BYTES or nbytes > _MAX_PINNED_BYTES:
+        return np.empty(shape, dtype=np.float64), 0
+
+    raw = None
+    with _POOL_LOCK:
+        for _ in range(len(_FREE_BUFFERS)):
+            cand = _FREE_BUFFERS.popleft()
+            if nbytes <= len(cand) < 2 * nbytes:
+                raw = cand
+                break
+            _FREE_BUFFERS.append(cand)
+        if raw is None:
+            ptr = _lib.lf_alloc_pinned_output(nbytes)
+            if not ptr and _FREE_BUFFERS:
+                _FREE_BUFFERS.clear()
+                ptr = _lib.lf_alloc_pinned_output(nbytes)
+            if not ptr:
+                return np.empty(shape, dtype=np.float64), 0
+            raw = (ctypes.c_ubyte * nbytes).from_address(ptr)
+            finalize(raw, _lib.lf_free_pinned_output, ptr, nbytes)
+
+    def _recycle(buf):
         with _POOL_LOCK:
-            free_idx = -1
-            free_sz = -1
-            for i in range(len(_POOL_SLOTS)):
-                # Refcount 2 = only _POOL_SLOTS[i] plus the getrefcount arg.
-                if sys.getrefcount(_POOL_SLOTS[i]) == 2:
-                    sz = _POOL_SLOTS[i].size
-                    if sz >= need:
-                        raw_grid = _POOL_SLOTS[i]
-                        pad = ((64 - (raw_grid.ctypes.data & 63)) & 63) // 8
-                        return raw_grid, raw_grid[pad:pad + n_grid].reshape(H, W)
-                    if free_idx < 0 or sz < free_sz:
-                        free_idx = i
-                        free_sz = sz
-            raw_grid = np.empty(need, dtype=np.float64)
-            if len(_POOL_SLOTS) < _POOL_MAX_SLOTS:
-                # Pre-fault pages once so subsequent NT-store decodes avoid page faults.
-                raw_grid[::512] = 0.0
-                _POOL_SLOTS.append(raw_grid)
-            elif free_idx >= 0:
-                raw_grid[::512] = 0.0
-                _POOL_SLOTS[free_idx] = raw_grid
-            pad = ((64 - (raw_grid.ctypes.data & 63)) & 63) // 8
-            return raw_grid, raw_grid[pad:pad + n_grid].reshape(H, W)
-    raw_grid = np.empty(need, dtype=np.float64)
-    pad = ((64 - (raw_grid.ctypes.data & 63)) & 63) // 8
-    return raw_grid, raw_grid[pad:pad + n_grid].reshape(H, W)
+            _FREE_BUFFERS.append(buf)
+
+    owner = (ctypes.c_double * n_grid).from_buffer(raw)
+    finalize(owner, _recycle, raw)
+    return np.ndarray(shape, dtype=np.float64, buffer=owner), 1
 
 
 def solve(P, M, grid, coords, steps, dt):
@@ -83,13 +97,15 @@ def solve(P, M, grid, coords, steps, dt):
 
     N, D = P_c.shape
     H, W = grid_c.shape
+    if D == 0 or H == 0 or W == 0 or M_c.shape != (D, D) or coords_c.shape != (N, 2):
+        raise ValueError("Incompatible particle, metric, grid or coordinate dimensions")
 
     n_grid = H * W
-    raw_grid, out_grid = _alloc_aligned_grid(n_grid, H, W)
+    out_grid, out_pinned = _alloc_out_grid((H, W), n_grid)
     out_energy = np.empty((N,), dtype=np.float64)
 
     with _SOLVE_LOCK:
-        rc = _lib.lf_solve(
+        rc = _lib.lf_solve_ex(
             P_c.ctypes.data,
             M_c.ctypes.data,
             grid_c.ctypes.data,
@@ -102,7 +118,8 @@ def solve(P, M, grid, coords, steps, dt):
             float(dt),
             out_grid.ctypes.data,
             out_energy.ctypes.data,
+            int(out_pinned),
         )
     if rc != 0:
-        raise RuntimeError(f"lf_solve failed with code {rc}")
+        raise RuntimeError(f"lf_solve_ex failed with code {rc}")
     return out_grid, out_energy

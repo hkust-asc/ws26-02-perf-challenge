@@ -581,3 +581,219 @@ void host_scatter_add_cpu(
         grid[r * static_cast<int64_t>(W) + c] += energy[i];
     }
 }
+
+// -----------------------------------------------------------------------------
+// v12 fast grid & feature packers (AVX2, inline range/NaN/Inf checks)
+// -----------------------------------------------------------------------------
+static constexpr double TRIPLET_SCALE = 682000.0;
+static constexpr double TRIPLET_LIMIT = 1.537;       // strictly < 1048575 / 682000
+static constexpr double FAST_I24_SCALE = 4194304.0;  // 2^22
+static constexpr double FAST_I24_LIMIT = 2.0 - 0.5 / FAST_I24_SCALE;
+static constexpr double FAST_FEAT_SCALE = 268435456.0; // 2^28
+
+static inline void lf_prefetch_in(const double* input, size_t i, size_t end, size_t ahead = 96) {
+    if (end - i >= ahead + 16) {
+        __builtin_prefetch(input + i + ahead, 0, 0);
+        __builtin_prefetch(input + i + ahead + 8, 0, 0);
+    }
+}
+
+static inline bool pack_triplet_scalar(const double* s, uint8_t* out) {
+    double v0 = s[0], v1 = s[1], v2 = s[2];
+    if (!(std::fabs(v0) < TRIPLET_LIMIT && std::fabs(v1) < TRIPLET_LIMIT && std::fabs(v2) < TRIPLET_LIMIT))
+        return false;
+    int32_t q0 = static_cast<int32_t>(std::nearbyint(v0 * TRIPLET_SCALE)) + 1048576;
+    int32_t q1 = static_cast<int32_t>(std::nearbyint(v1 * TRIPLET_SCALE)) + 1048576;
+    int32_t q2 = static_cast<int32_t>(std::nearbyint(v2 * (2.0 * TRIPLET_SCALE))) + 2097152;
+    uint32_t w0 = (static_cast<uint32_t>(q0) << 11) | (static_cast<uint32_t>(q2) & 2047u);
+    uint32_t w1 = (static_cast<uint32_t>(q1) << 11) | ((static_cast<uint32_t>(q2) >> 11) & 2047u);
+    std::memcpy(out, &w0, 4);
+    std::memcpy(out + 4, &w1, 4);
+    return true;
+}
+
+static inline bool pack_i24_scalar_v12(double v, uint8_t* out) {
+    if (!(std::fabs(v) < FAST_I24_LIMIT)) return false;
+    int32_t q = static_cast<int32_t>(std::nearbyint(v * FAST_I24_SCALE));
+    uint32_t u = static_cast<uint32_t>(q);
+    out[0] = static_cast<uint8_t>(u & 0xFFu);
+    out[1] = static_cast<uint8_t>((u >> 8) & 0xFFu);
+    out[2] = static_cast<uint8_t>((u >> 16) & 0xFFu);
+    return true;
+}
+
+bool host_pack_grid_triplets(
+    const double* src,
+    uint8_t* dst,
+    size_t count,
+    bool cached,
+    size_t total_remaining) {
+    const size_t end48 = (count / 48) * 48;
+    const __m256d vunit = _mm256_set1_pd(TRIPLET_SCALE);
+    const __m256d vunit2 = _mm256_set1_pd(2.0 * TRIPLET_SCALE);
+    const __m256d vcenter = _mm256_set1_pd(1048576.0);
+    const __m256d vcenter2 = _mm256_set1_pd(2097152.0);
+    const __m128i vmask11 = _mm_set1_epi32(2047);
+    const __m128i vfail = _mm_set1_epi32(-2097152); // 0xFFE00000
+
+    __m128i seen_a = _mm_setzero_si128();
+    __m128i seen_b = _mm_setzero_si128();
+    __m128i seen_c = _mm_setzero_si128();
+    for (size_t i = 0; i < end48; i += 48) {
+        lf_prefetch_in(src, i, total_remaining, 64);
+        lf_prefetch_in(src, i + 16, total_remaining, 64);
+        lf_prefetch_in(src, i + 32, total_remaining, 64);
+        auto* od = reinterpret_cast<__m128i*>(dst + (i / 48) * 128);
+        #pragma GCC unroll 4
+        for (int j = 0; j < 4; ++j) {
+            const double* p = src + i + j * 4;
+            __m256d x = _mm256_loadu_pd(p);
+            __m256d y = _mm256_loadu_pd(p + 16);
+            __m256d z = _mm256_loadu_pd(p + 32);
+            __m128i a = _mm256_cvtpd_epi32(_mm256_fmadd_pd(x, vunit, vcenter));
+            __m128i b = _mm256_cvtpd_epi32(_mm256_fmadd_pd(y, vunit, vcenter));
+            __m128i c = _mm256_cvtpd_epi32(_mm256_fmadd_pd(z, vunit2, vcenter2));
+            seen_a = _mm_max_epu32(seen_a, a);
+            seen_b = _mm_max_epu32(seen_b, b);
+            seen_c = _mm_max_epu32(seen_c, c);
+            __m128i w0 = _mm_or_si128(_mm_slli_epi32(a, 11), _mm_and_si128(c, vmask11));
+            __m128i w1 = _mm_or_si128(_mm_slli_epi32(b, 11), _mm_srli_epi32(c, 11));
+            if (cached) {
+                _mm_storeu_si128(od + j, w0);
+                _mm_storeu_si128(od + 4 + j, w1);
+            } else {
+                _mm_stream_si128(od + j, w0);
+                _mm_stream_si128(od + 4 + j, w1);
+            }
+        }
+    }
+    if (!cached) _mm_sfence();
+    __m128i seen = _mm_max_epu32(_mm_max_epu32(seen_a, seen_b), _mm_srli_epi32(seen_c, 1));
+    if (!_mm_testz_si128(seen, vfail)) return false;
+
+    uint8_t* tail = dst + (end48 / 48) * 128;
+    for (size_t i = end48; i < count; ++i) {
+        if (!pack_i24_scalar_v12(src[i], tail + (i - end48) * 3)) return false;
+    }
+    return true;
+}
+
+bool host_pack_grid_i24_fast(
+    const double* src,
+    uint8_t* dst,
+    size_t count,
+    bool cached,
+    size_t total_remaining) {
+    const size_t end16 = (count / 16) * 16;
+    const __m256d vscale = _mm256_set1_pd(FAST_I24_SCALE);
+    const __m128i vfail = _mm_set1_epi32(-8388608);  // 0xFF800000
+    const __m128i sh0 = _mm_setr_epi8(0,1,2, 4,5,6, 8,9,10, 12,13,14, -1,-1,-1,-1);
+    const __m128i sh1 = _mm_setr_epi8(-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1, 0,1,2, 4);
+    const __m128i sh2 = _mm_setr_epi8(5,6, 8,9,10, 12,13,14, -1,-1,-1,-1,-1,-1,-1,-1);
+    const __m128i sh3 = _mm_setr_epi8(-1,-1,-1,-1,-1,-1,-1,-1, 0,1,2, 4,5,6, 8,9);
+    const __m128i sh4 = _mm_setr_epi8(10, 12,13,14, -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1);
+    const __m128i sh5 = _mm_setr_epi8(-1,-1,-1,-1, 0,1,2, 4,5,6, 8,9,10, 12,13,14);
+
+    auto convert = [&](size_t first, size_t stop) -> bool {
+        __m128i peak = _mm_setzero_si128();
+        for (size_t i = first; i < stop; i += 16) {
+            lf_prefetch_in(src, i, total_remaining, 96);
+            lf_prefetch_in(src, i + 8, total_remaining, 96);
+            __m128i q0 = _mm256_cvtpd_epi32(_mm256_mul_pd(_mm256_loadu_pd(src + i + 0), vscale));
+            __m128i q1 = _mm256_cvtpd_epi32(_mm256_mul_pd(_mm256_loadu_pd(src + i + 4), vscale));
+            __m128i q2 = _mm256_cvtpd_epi32(_mm256_mul_pd(_mm256_loadu_pd(src + i + 8), vscale));
+            __m128i q3 = _mm256_cvtpd_epi32(_mm256_mul_pd(_mm256_loadu_pd(src + i + 12), vscale));
+            peak = _mm_or_si128(peak, _mm_abs_epi32(q0));
+            peak = _mm_or_si128(peak, _mm_abs_epi32(q1));
+            peak = _mm_or_si128(peak, _mm_abs_epi32(q2));
+            peak = _mm_or_si128(peak, _mm_abs_epi32(q3));
+            __m128i a = _mm_or_si128(_mm_shuffle_epi8(q0, sh0), _mm_shuffle_epi8(q1, sh1));
+            __m128i b = _mm_or_si128(_mm_shuffle_epi8(q1, sh2), _mm_shuffle_epi8(q2, sh3));
+            __m128i c = _mm_or_si128(_mm_shuffle_epi8(q2, sh4), _mm_shuffle_epi8(q3, sh5));
+            auto* od = reinterpret_cast<__m128i*>(dst + i * 3);
+            if (cached) {
+                _mm_storeu_si128(od + 0, a);
+                _mm_storeu_si128(od + 1, b);
+                _mm_storeu_si128(od + 2, c);
+            } else {
+                _mm_stream_si128(od + 0, a);
+                _mm_stream_si128(od + 1, b);
+                _mm_stream_si128(od + 2, c);
+            }
+        }
+        if (!cached) _mm_sfence();
+        return _mm_testz_si128(peak, vfail) != 0;
+    };
+
+    int invalid = 0;
+    static const int sf_nt2 = std::getenv("LF_SF_THREADS") ? std::max(1, std::atoi(std::getenv("LF_SF_THREADS"))) : 1;
+    if (sf_nt2 == 1 || omp_in_parallel() || end16 < 49152) {
+        invalid = !convert(0, end16);
+    } else {
+        #pragma omp parallel num_threads(sf_nt2) reduction(|:invalid)
+        {
+            int tid = omp_get_thread_num();
+            int nt = omp_get_num_threads();
+            size_t ng = end16 / 16;
+            size_t a = ((ng * tid) / nt) * 16;
+            size_t b = ((ng * (tid + 1)) / nt) * 16;
+            invalid |= !convert(a, b);
+        }
+    }
+    if (invalid) return false;
+    for (size_t i = end16; i < count; ++i) {
+        if (!pack_i24_scalar_v12(src[i], dst + i * 3)) return false;
+    }
+    return true;
+}
+
+bool host_pack_features_i32(
+    const double* src,
+    int32_t* dst,
+    size_t count,
+    bool cached,
+    size_t total_remaining) {
+    const size_t end16 = (count / 16) * 16;
+    const __m256d vscale = _mm256_set1_pd(FAST_FEAT_SCALE);
+    const __m128i lim = _mm_set1_epi32(2013265920); // 7.5 * 2^28
+    const __m128i signbit = _mm_set1_epi32(static_cast<int32_t>(0x80000000u));
+    auto convert = [&](size_t first, size_t stop) -> bool {
+        __m128i peak = _mm_setzero_si128();
+        for (size_t i = first; i < stop; i += 16) {
+            lf_prefetch_in(src, i, total_remaining, 96);
+            lf_prefetch_in(src, i + 8, total_remaining, 96);
+            for (int k = 0; k < 16; k += 4) {
+                __m256d dv = _mm256_loadu_pd(src + i + k);
+                __m128i qi = _mm256_cvtpd_epi32(_mm256_mul_pd(dv, vscale));
+                peak = _mm_max_epu32(peak, _mm_abs_epi32(qi));
+                auto* od = reinterpret_cast<__m128i*>(dst + i + k);
+                if (cached) _mm_storeu_si128(od, qi);
+                else _mm_stream_si128(od, qi);
+            }
+        }
+        if (!cached) _mm_sfence();
+        return _mm_testz_si128(peak, signbit) != 0 &&
+               _mm_movemask_ps(_mm_castsi128_ps(_mm_cmpgt_epi32(lim, peak))) == 0xF;
+    };
+    int invalid = 0;
+    if (omp_in_parallel() || cached || end16 < 32768) {
+        invalid = !convert(0, end16);
+    } else {
+        #pragma omp parallel num_threads(4) reduction(|:invalid)
+        {
+            int tid = omp_get_thread_num();
+            int nt = omp_get_num_threads();
+            size_t ng = end16 / 16;
+            size_t a = ((ng * tid) / nt) * 16;
+            size_t b = ((ng * (tid + 1)) / nt) * 16;
+            invalid |= !convert(a, b);
+        }
+    }
+    if (invalid) return false;
+    for (size_t i = end16; i < count; ++i) {
+        double v = src[i];
+        if (!(std::fabs(v) < 7.5)) return false;
+        dst[i] = static_cast<int32_t>(std::nearbyint(v * FAST_FEAT_SCALE));
+    }
+    return true;
+}
