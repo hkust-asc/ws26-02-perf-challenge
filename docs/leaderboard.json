@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-25T18:29:38.821712+00:00",
+  "updated": "2026-12-25T18:31:38.835018+00:00",
   "entries": [
     {
       "handle": "Benson-mk",
@@ -92,6 +92,31 @@
       ]
     },
     {
+      "handle": "ngantszhang1008mc-create",
+      "sha": "f5c3bcb537e6c99d9aabb22bd4dcf6a124d3d6c8",
+      "pr": 8,
+      "ms": 15.654785,
+      "device": "GPU",
+      "stack": "CUDA sm_70",
+      "regimes": {
+        "attention": 4.38057,
+        "diffusion": 6.310324,
+        "hotspot": 4.801405
+      },
+      "history": [
+        {
+          "ms": 55.134438,
+          "sha": "d75abe2f4da108b831b3cc7479713a5e642bf6ec",
+          "at": "2026-12-22T09:16:08.430001+00:00"
+        },
+        {
+          "ms": 15.654785,
+          "sha": "f5c3bcb537e6c99d9aabb22bd4dcf6a124d3d6c8",
+          "at": "2026-12-25T18:31:37.726181+00:00"
+        }
+      ]
+    },
+    {
       "handle": "berkinarisoy",
       "sha": "e044c3a60b1324be753438ea98b142772ddcbce2",
       "pr": 21,
@@ -138,26 +163,6 @@
           "ms": 34.328613,
           "sha": "451674153a07002fad37c8624245e40853f7f882",
           "at": "2026-12-23T17:13:50.848441+00:00"
-        }
-      ]
-    },
-    {
-      "handle": "ngantszhang1008mc-create",
-      "sha": "d75abe2f4da108b831b3cc7479713a5e642bf6ec",
-      "pr": 8,
-      "ms": 55.134438,
-      "device": "GPU",
-      "stack": "CUDA sm_70",
-      "regimes": {
-        "attention": 17.935153,
-        "diffusion": 22.534425,
-        "hotspot": 14.800556
-      },
-      "history": [
-        {
-          "ms": 55.134438,
-          "sha": "d75abe2f4da108b831b3cc7479713a5e642bf6ec",
-          "at": "2026-12-22T09:16:08.430001+00:00"
         }
       ]
     },
