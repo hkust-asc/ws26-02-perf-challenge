@@ -19,8 +19,14 @@
 #include <cstring>
 #include <malloc.h>
 #include <thread>
+#include <unordered_map>
 #include <utility>
 #include <vector>
+#if defined(__linux__)
+#include <sys/mman.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
 
 #define CUDA_CHECK(call)                                                      \
     do {                                                                      \
@@ -4581,11 +4587,172 @@ static void d2h_wait_all(uint64_t target_head) {
 
 static std::atomic<bool> g_lf_alive{true};
 static std::atomic<size_t> g_pinned_out_bytes{0};
+static std::mutex g_pinned_map_mu;
+static std::unordered_map<void*, size_t> g_numa_mmap_sizes;
 static sf::FastStencilState g_fast_stencil;
 static ftc::FlashTcState g_flash_tc;
 
 extern "C" void lf_shutdown() {
     g_lf_alive.store(false, std::memory_order_release);
+}
+
+static void lf_get_dma_numa_policy(int& out_mode, unsigned long& out_mask) {
+    static std::mutex mu;
+    static bool cached = false;
+    static int c_mode = 0;
+    static unsigned long c_mask = 0;
+    std::lock_guard<std::mutex> lk(mu);
+    if (!cached) {
+        cached = true;
+#if defined(__linux__) && defined(SYS_get_mempolicy) && defined(SYS_mbind) && defined(SYS_getcpu)
+        const char* env_numa = std::getenv("LF_OUT_NUMA");
+        int req = env_numa ? std::atoi(env_numa) : 1; // 1=alt node (default), 0=node0/cudaHostAlloc, 2=interleave
+        if (req != 0 && std::getenv("LF_NO_NUMA_OUT") == nullptr) {
+            constexpr int kMpolDefault = 0;
+            constexpr int kMpolPreferred = 1;
+            constexpr int kMpolInterleave = 3;
+            constexpr unsigned long kMpolFMemsAllowed = (1UL << 2);
+            int policy = -1;
+            unsigned cpu = 0, node = 0;
+            unsigned long allowed = 0;
+            constexpr unsigned bits = sizeof(allowed) * 8;
+            if (syscall(SYS_get_mempolicy, &policy, nullptr, 0, nullptr, 0) == 0 && policy == kMpolDefault &&
+                syscall(SYS_get_mempolicy, nullptr, &allowed, bits, nullptr, kMpolFMemsAllowed) == 0 &&
+                syscall(SYS_getcpu, &cpu, &node, nullptr) == 0 && node < bits) {
+                unsigned long current = 1UL << node;
+                unsigned long other = allowed & ~current;
+                if ((allowed & current) && other && ((other & (other - 1)) == 0)) {
+                    c_mode = (req == 2) ? kMpolInterleave : kMpolPreferred;
+                    c_mask = (req == 2) ? allowed : other;
+                }
+            }
+        }
+#endif
+    }
+    out_mode = c_mode;
+    out_mask = c_mask;
+}
+
+void* lf_alloc_dma_pinned(size_t bytes, bool& out_is_mmap) {
+    out_is_mmap = false;
+    if (bytes == 0) return nullptr;
+#if defined(__linux__) && defined(SYS_get_mempolicy) && defined(SYS_mbind) && defined(SYS_getcpu)
+    if (bytes >= (64u << 10)) {
+        int mpol_mode = 0;
+        unsigned long mpol_mask = 0;
+        lf_get_dma_numa_policy(mpol_mode, mpol_mask);
+        if (mpol_mode != 0) {
+            constexpr unsigned bits = sizeof(mpol_mask) * 8;
+            void* base = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+            if (base != MAP_FAILED) {
+                if (syscall(SYS_mbind, base, bytes, mpol_mode, &mpol_mask, bits, 0) == 0) {
+                    if (bytes >= (2u << 20)) madvise(base, bytes, MADV_HUGEPAGE);
+                    if (bytes <= (8u << 20) || omp_in_parallel()) {
+                        std::memset(base, 0, bytes);
+                    } else {
+                        const size_t pages = (bytes + 4095u) >> 12;
+                        uint8_t* bp = static_cast<uint8_t*>(base);
+                        #pragma omp parallel for num_threads(4) schedule(static)
+                        for (size_t p = 0; p < pages; ++p) {
+                            bp[p << 12] = 0;
+                        }
+                    }
+                    if (cudaHostRegister(base, bytes, cudaHostRegisterDefault) == cudaSuccess) {
+                        out_is_mmap = true;
+                        return base;
+                    }
+                    cudaGetLastError();
+                }
+                munmap(base, bytes);
+            }
+        }
+    }
+#endif
+    void* ptr = nullptr;
+    if (cudaHostAlloc(&ptr, bytes, cudaHostAllocDefault) != cudaSuccess) {
+        cudaGetLastError();
+        return nullptr;
+    }
+    return ptr;
+}
+
+void lf_free_dma_pinned(void* ptr, size_t bytes, bool is_mmap) {
+    if (!ptr) return;
+    if (g_lf_alive.load(std::memory_order_acquire)) {
+#if defined(__linux__)
+        if (is_mmap) {
+            cudaHostUnregister(ptr);
+            munmap(ptr, bytes);
+        } else {
+            cudaFreeHost(ptr);
+        }
+#else
+        (void)bytes;
+        (void)is_mmap;
+        cudaFreeHost(ptr);
+#endif
+    }
+}
+
+static void* lf_alloc_mixed_pinned(size_t bytes, int n0_pct, size_t& out_mapped_bytes) {
+    out_mapped_bytes = 0;
+#if defined(__linux__) && defined(SYS_get_mempolicy) && defined(SYS_mbind) && defined(SYS_getcpu)
+    if (bytes >= 3000000ULL * sizeof(double) && n0_pct > 0 && n0_pct <= 100 &&
+        std::getenv("LF_NO_NUMA_OUT") == nullptr) {
+        constexpr int kMpolDefault = 0;
+        constexpr int kMpolPreferred = 1;
+        constexpr unsigned long kMpolFMemsAllowed = (1UL << 2);
+        int policy = -1;
+        unsigned cpu = 0, node = 0;
+        unsigned long allowed = 0;
+        constexpr unsigned bits = sizeof(allowed) * 8;
+        if (syscall(SYS_get_mempolicy, &policy, nullptr, 0, nullptr, 0) == 0 && policy == kMpolDefault &&
+            syscall(SYS_get_mempolicy, nullptr, &allowed, bits, nullptr, kMpolFMemsAllowed) == 0 &&
+            syscall(SYS_getcpu, &cpu, &node, nullptr) == 0 && node < bits) {
+            unsigned long current = 1UL << node;
+            unsigned long other = allowed & ~current;
+            if ((allowed & current) && other && ((other & (other - 1)) == 0)) {
+                const size_t align = (bytes >= (4u << 20)) ? (2u << 20) : 4096u;
+                const size_t total_aligned = (bytes + 4095u) & ~static_cast<size_t>(4095u);
+                size_t split = total_aligned;
+                if (n0_pct < 100) {
+                    split = ((bytes * static_cast<size_t>(n0_pct) / 100u) + (align - 1u)) & ~(align - 1u);
+                    if (split < 4096u) split = 4096u;
+                    if (split >= total_aligned) split = total_aligned;
+                }
+                void* base = mmap(nullptr, total_aligned, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+                if (base != MAP_FAILED) {
+                    bool ok_mb = (syscall(SYS_mbind, base, split, kMpolPreferred, &current, bits, 0) == 0);
+                    if (ok_mb && split < total_aligned) {
+                        ok_mb = (syscall(SYS_mbind, static_cast<uint8_t*>(base) + split,
+                                         total_aligned - split, kMpolPreferred, &other, bits, 0) == 0);
+                    }
+                    if (ok_mb) {
+                        if (total_aligned >= (2u << 20)) madvise(base, total_aligned, MADV_HUGEPAGE);
+                        const size_t pages = (total_aligned + 4095u) >> 12;
+                        uint8_t* bp = static_cast<uint8_t*>(base);
+                        if (omp_in_parallel()) {
+                            for (size_t p = 0; p < pages; ++p) bp[p << 12] = 0;
+                        } else {
+                            #pragma omp parallel for num_threads(4) schedule(static)
+                            for (size_t p = 0; p < pages; ++p) bp[p << 12] = 0;
+                        }
+                        if (cudaHostRegister(base, total_aligned, cudaHostRegisterDefault) == cudaSuccess) {
+                            out_mapped_bytes = total_aligned;
+                            return base;
+                        }
+                        cudaGetLastError();
+                    }
+                    munmap(base, total_aligned);
+                }
+            }
+        }
+    }
+#else
+    (void)bytes;
+    (void)n0_pct;
+#endif
+    return nullptr;
 }
 
 extern "C" void* lf_alloc_pinned_output(size_t bytes) {
@@ -4596,20 +4763,41 @@ extern "C" void* lf_alloc_pinned_output(size_t bytes) {
         g_pinned_out_bytes.fetch_sub(bytes, std::memory_order_relaxed);
         return nullptr;
     }
+    constexpr int n0_pct = 65;
+    size_t mapped_bytes = 0;
     void* ptr = nullptr;
-    if (cudaMallocHost(&ptr, bytes) != cudaSuccess) {
-        cudaGetLastError();
+    bool is_mmap = false;
+    if (bytes >= 3000000ULL * sizeof(double) && n0_pct > 0 && n0_pct <= 100) {
+        ptr = lf_alloc_mixed_pinned(bytes, n0_pct, mapped_bytes);
+        if (ptr) is_mmap = true;
+    }
+    if (!ptr) {
+        ptr = lf_alloc_dma_pinned(bytes, is_mmap);
+        if (is_mmap) mapped_bytes = bytes;
+    }
+    if (!ptr) {
         g_pinned_out_bytes.fetch_sub(bytes, std::memory_order_relaxed);
         return nullptr;
+    }
+    if (is_mmap) {
+        std::lock_guard<std::mutex> lk(g_pinned_map_mu);
+        g_numa_mmap_sizes[ptr] = mapped_bytes;
     }
     return ptr;
 }
 
 extern "C" void lf_free_pinned_output(void* ptr, size_t bytes) {
     if (!ptr) return;
-    if (g_lf_alive.load(std::memory_order_acquire)) {
-        cudaFreeHost(ptr);
+    size_t mapped_bytes = 0;
+    {
+        std::lock_guard<std::mutex> lk(g_pinned_map_mu);
+        auto it = g_numa_mmap_sizes.find(ptr);
+        if (it != g_numa_mmap_sizes.end()) {
+            mapped_bytes = it->second;
+            g_numa_mmap_sizes.erase(it);
+        }
     }
+    lf_free_dma_pinned(ptr, mapped_bytes > 0 ? mapped_bytes : bytes, mapped_bytes > 0);
     g_pinned_out_bytes.fetch_sub(bytes, std::memory_order_relaxed);
 }
 
@@ -4841,11 +5029,14 @@ extern "C" int lf_solve_ex(
         (static_cast<double>(steps) * dt <= 12.0) &&
         (H >= 64) && (W >= 128) &&
         (g_elems >= 65536) && (g_elems <= 536870911ULL) && (H <= 26 * 65535);
+    const bool prof_ftc = (std::getenv("LF_PROF_FTC") != nullptr);
+    const double t_ftc0 = prof_ftc ? sf::FastStencilState::now_ms() : 0.0;
     float ftc_spread = 0.0f;
     const bool ftc_cand =
         fast_stencil_cand_top &&
         ftc::eligible(P, M, grid, N, D, H, W, g_elems, steps, dt,
                       (g_ws.force_engine == 2) || g_ws.force_fp64_grid, ftc_spread);
+    const double t_ftc_elig = prof_ftc ? sf::FastStencilState::now_ms() : 0.0;
     if (ftc_cand && g_fast_stencil.initialize() == 0 && g_flash_tc.initialize() == 0) {
         const int n_pad = (N + 127) & ~127;
         const int dim = (D <= 64) ? 64 : ((D <= 96) ? 96 : 128);
@@ -4864,7 +5055,8 @@ extern "C" int lf_solve_ex(
             (sf::bg_groups(steps, dt) > 0) &&
             (2 * static_cast<size_t>(hot_sites.count) * sf::PATCH_SIZE <= g_elems);
 
-        bool want_trip = (static_cast<double>(steps) * dt >= 6.4) && (std::getenv("LF_NO_TRIPLET") == nullptr);
+        bool want_trip = (static_cast<double>(steps) * dt >= 6.4) &&
+                         (std::getenv("LF_NO_TRIPLET") == nullptr);
         const size_t feat_words = static_cast<size_t>(N) * D;
         const size_t feat_win = static_cast<size_t>(ftc::feature_rows(D)) * D;
         if (g_fast_stencil.prepare_deposits(H, W, g_fast_stencil.s_comp) &&
@@ -4875,12 +5067,40 @@ extern "C" int lf_solve_ex(
             ftc::PairData pdata{};
             sf::BandRunPlan bplan{};
             bool ftc_prep_ok = false;
+            bool attn_streamed = false;
             bool attn_refined = false;
             int submit_rc = 2;
+            double t_ftc_prep = 0.0, t_ftc_sub = 0.0, t_ftc_fin = 0.0;
+            cudaEvent_t pe_ftc0 = nullptr, pe_ftc1 = nullptr, pe_ftc2 = nullptr, pe_ftc3 = nullptr, pe_ftc4 = nullptr;
+            if (prof_ftc) {
+                cudaEventCreate(&pe_ftc0); cudaEventCreate(&pe_ftc1);
+                cudaEventCreate(&pe_ftc2); cudaEventCreate(&pe_ftc3); cudaEventCreate(&pe_ftc4);
+            }
+            auto destroy_ftc_ev = [&]() {
+                if (prof_ftc) {
+                    if (pe_ftc0) cudaEventDestroy(pe_ftc0);
+                    if (pe_ftc1) cudaEventDestroy(pe_ftc1);
+                    if (pe_ftc2) cudaEventDestroy(pe_ftc2);
+                    if (pe_ftc3) cudaEventDestroy(pe_ftc3);
+                    if (pe_ftc4) cudaEventDestroy(pe_ftc4);
+                    pe_ftc0 = pe_ftc1 = pe_ftc2 = pe_ftc3 = pe_ftc4 = nullptr;
+                }
+            };
 
+            auto do_start_stream = [&]() {
+                if (attn_streamed) return;
+                if (prof_ftc) cudaEventRecord(pe_ftc0, g_fast_stencil.s_comp);
+                if (pdata.prefix > 0) cudaStreamWaitEvent(g_fast_stencil.s_comp, g_flash_tc.ev_prefix_done, 0);
+                if (prof_ftc) cudaEventRecord(pe_ftc1, g_fast_stencil.s_comp);
+                g_flash_tc.launch_stream(g_fast_stencil.s_comp, pdata, N, n_pad, dim);
+                if (prof_ftc) cudaEventRecord(pe_ftc2, g_fast_stencil.s_comp);
+                attn_streamed = true;
+            };
             auto do_finish_attn = [&]() {
                 if (attn_refined) return;
+                do_start_stream();
                 g_flash_tc.launch_refine(g_fast_stencil.s_comp, pdata, g_ws.d_energy, N, D, n_pad, dim);
+                if (prof_ftc) cudaEventRecord(pe_ftc3, g_fast_stencil.s_comp);
                 cudaEventRecord(g_flash_tc.ev_energy_ready, g_fast_stencil.s_comp);
                 cudaStreamWaitEvent(g_fast_stencil.s_dn, g_flash_tc.ev_energy_ready, 0);
                 cudaMemcpyAsync(g_ws.h_energy_stage, g_ws.d_energy,
@@ -4893,24 +5113,42 @@ extern "C" int lf_solve_ex(
                     pgrid, g_ws.d_coords, N, H, W, tcells, utrip, g_flash_tc.d_invalid);
             };
 
-            #pragma omp parallel num_threads(2)
+            const bool one_slice_cand = false;
+            static const int hw_cpus = []() {
+                cpu_set_t mask;
+                CPU_ZERO(&mask);
+                int cnt = 1;
+                if (sched_getaffinity(0, sizeof(mask), &mask) == 0) cnt = CPU_COUNT(&mask);
+                else cnt = omp_get_max_threads();
+                return std::max(1, std::min(cnt, omp_get_max_threads()));
+            }();
+            const int team_nt = ((g_elems >= 524288 || feat_words >= 500000) && hw_cpus >= 4) ? 4
+                              : (((g_elems >= 524288 || feat_words >= 500000) && hw_cpus >= 3) ? 3
+                              : std::min(2, hw_cpus));
+            #pragma omp parallel num_threads(team_nt)
             {
-                if (omp_get_thread_num() == 0) {
+                int tid = omp_get_thread_num();
+                if (tid == 0) {
                     const bool has_prod = (omp_get_num_threads() > 1);
                     sf::UploadPacker* fpk = has_prod ? &feat_packer : nullptr;
                     sf::UploadPacker* gpk = has_prod ? &grid_packer : nullptr;
                     int slice = ftc::feature_rows(D);
                     int prefix = 0;
-                    if (has_prod && n_pad <= ftc::V100_SMS * 128) {
+                    if (has_prod && !one_slice_cand && n_pad <= ftc::V100_SMS * 128 && n_pad >= 4096) {
                         int cand = ((n_pad / 2 + slice - 1) / slice) * slice;
-                        if (cand >= n_pad / 2 && cand < N && (cand & 127) == 0) prefix = cand;
+                        if (n_pad < ftc::V100_SMS * 128 && n_pad >= 8192 && N > 5120 &&
+                            std::getenv("LF_NO_BAL_P2") == nullptr) {
+                            cand = 5120;
+                        }
+                        if (cand >= 1024 && cand < N && (cand & 127) == 0) prefix = cand;
                     }
-                    pdata = g_flash_tc.make_pair_data(prefix, concentrated, g_ws.d_coords, g_fast_stencil.d_deposits, W);
+                    pdata = g_flash_tc.make_pair_data(prefix, concentrated, g_ws.d_coords, g_fast_stencil.d_deposits, W, one_slice_cand, D, steps);
                     ftc_prep_ok = g_flash_tc.upload_and_prepare(
                         g_ws.cublas, g_fast_stencil.s_up, g_fast_stencil.s_comp, g_fast_stencil.s_dn,
                         fpk, P, M, coords, g_ws.d_M, g_ws.d_coords, pdata, N, D, n_pad, dim, ftc_spread);
+                    if (prof_ftc) t_ftc_prep = sf::FastStencilState::now_ms();
                     if (ftc_prep_ok) {
-                        g_flash_tc.launch_stream(g_fast_stencil.s_comp, pdata, N, n_pad, dim);
+                        const int early_bg = hotspot_bg_cand ? 2 : 0;
                         size_t uploaded = 0;
                         submit_rc = g_fast_stencil.run_bands_submit(
                             grid, want_trip, gpk, uploaded,
@@ -4918,17 +5156,21 @@ extern "C" int lf_solve_ex(
                             out_grid, H, W, steps, dt, out_pinned != 0,
                             hotspot_bg_cand, hotspot_bg_cand ? &hot_sites : nullptr,
                             g_flash_tc.d_invalid, g_flash_tc.h_invalid,
-                            do_finish_attn, true, do_check_bg, bplan, &attn_refined);
+                            do_start_stream, early_bg,
+                            do_finish_attn, true, do_check_bg, bplan, &attn_refined, &attn_streamed);
+                        if (prof_ftc) { cudaEventRecord(pe_ftc4, g_fast_stencil.s_comp); t_ftc_sub = sf::FastStencilState::now_ms(); }
                     }
                     feat_packer.stop.store(true, std::memory_order_release);
                     grid_packer.stop.store(true, std::memory_order_release);
                 } else {
+                    const bool feat_cached = (feat_words <= 1000000);
+                    const bool grid_cached = (hotspot_bg_cand || g_elems < 3000000);
                     feat_packer.pack(feat_words, [&](size_t off, int slot, size_t len) {
-                        return host_pack_features_i32(P + off, g_flash_tc.h_p_slot[slot], len, true, feat_words - off);
+                        return host_pack_features_i32_fast(P + off, g_flash_tc.h_p_slot[slot], len, feat_cached, feat_words - off);
                     });
-                    if (feat_packer.ready.load(std::memory_order_relaxed) >= 0) {
+                    if (!feat_packer.failed.load(std::memory_order_acquire)) {
                         grid_packer.pack(g_elems, [&](size_t off, int slot, size_t len) {
-                            return g_fast_stencil.pack_grid_chunk(grid, g_elems, off, slot, len, want_trip);
+                            return g_fast_stencil.pack_grid_chunk(grid, g_elems, off, slot, len, want_trip, grid_cached);
                         });
                     }
                 }
@@ -4944,14 +5186,32 @@ extern "C" int lf_solve_ex(
                     out_grid, H, W, steps, dt, out_pinned != 0,
                     false, nullptr,
                     g_flash_tc.d_invalid, g_flash_tc.h_invalid,
-                    do_finish_attn, !attn_refined, do_check_bg, bplan, &attn_refined);
+                    do_start_stream, 0,
+                    do_finish_attn, !attn_refined, do_check_bg, bplan, &attn_refined, &attn_streamed);
             }
             if (ftc_prep_ok && submit_rc == 0) {
                 if (g_fast_stencil.run_bands_finish(bplan, out_grid)) {
+                    if (prof_ftc) {
+                        t_ftc_fin = sf::FastStencilState::now_ms();
+                        float m_p1w = 0, m_p2 = 0, m_ref = 0, m_sten = 0;
+                        if (attn_streamed) {
+                            cudaEventElapsedTime(&m_p1w, pe_ftc0, pe_ftc1);
+                            cudaEventElapsedTime(&m_p2, pe_ftc1, pe_ftc2);
+                        }
+                        if (attn_refined) cudaEventElapsedTime(&m_ref, pe_ftc2, pe_ftc3);
+                        cudaEventElapsedTime(&m_sten, pe_ftc3, pe_ftc4);
+                        std::fprintf(stderr, "[FTC] N=%d D=%d H=%d W=%d T=%d pref=%d | elig=%.3f prep=%.3f p1_wait=%.3f p2=%.3f ref=%.3f sten=%.3f sub_h=%.3f fin=%.3f total=%.3f\n",
+                                     N, D, H, W, steps, pdata.prefix,
+                                     t_ftc_elig - t_ftc0, t_ftc_prep - t_ftc_elig,
+                                     m_p1w, m_p2, m_ref, m_sten,
+                                     t_ftc_sub - t_ftc_prep, t_ftc_fin - t_ftc_sub, t_ftc_fin - t_ftc0);
+                    }
+                    destroy_ftc_ev();
                     std::memcpy(out_energy, g_ws.h_energy_stage, static_cast<size_t>(N) * sizeof(double));
                     return 0;
                 }
             }
+            destroy_ftc_ev();
             // Clean fallback to v11: drain streams and clear deposits if refine touched them.
             cudaStreamSynchronize(g_fast_stencil.s_up);
             cudaStreamSynchronize(g_fast_stencil.s_dn);
@@ -5661,7 +5921,16 @@ extern "C" int lf_solve_ex(
         grid_packer.use_triplets = fast_stencil_want_trip;
         sf::BandRunPlan bplan{};
         int drv_err = 0;
-        #pragma omp parallel num_threads(2)
+        int hw_cpus_s = 1;
+        {
+            cpu_set_t mask;
+            CPU_ZERO(&mask);
+            if (sched_getaffinity(0, sizeof(mask), &mask) == 0) hw_cpus_s = CPU_COUNT(&mask);
+            else hw_cpus_s = omp_get_max_threads();
+            hw_cpus_s = std::max(1, std::min(hw_cpus_s, omp_get_max_threads()));
+        }
+        const int team_nt = (g_elems >= 3000000 && hw_cpus_s >= 3) ? 3 : sf::get_team_threads();
+        #pragma omp parallel num_threads(team_nt)
         {
             if (omp_get_thread_num() == 0) {
                 sf::UploadPacker* pk = (omp_get_num_threads() > 1) ? &grid_packer : nullptr;
@@ -5715,7 +5984,7 @@ extern "C" int lf_solve_ex(
                                 grid, fast_stencil_want_trip, pk, uploaded,
                                 g_ws.d_energy, g_ws.d_coords, N, g_ws.ev_attn_done, true,
                                 out_grid, H, W, steps, dt, out_pinned != 0, false,
-                                nullptr, nullptr, nullptr, noop, false, noop_bg, bplan);
+                                nullptr, nullptr, nullptr, noop, 0, noop, false, noop_bg, bplan);
                         }
                     }
                 }
@@ -5740,7 +6009,7 @@ extern "C" int lf_solve_ex(
                 grid, false, nullptr, uploaded,
                 g_ws.d_energy, g_ws.d_coords, N, g_ws.ev_attn_done, true,
                 out_grid, H, W, steps, dt, out_pinned != 0, false,
-                nullptr, nullptr, nullptr, noop, false, noop_bg, bplan);
+                nullptr, nullptr, nullptr, noop, 0, noop, false, noop_bg, bplan);
             if (fast_stencil_rc == 0) ok_finish = g_fast_stencil.run_bands_finish(bplan, out_grid);
         }
         if (ok_finish) {

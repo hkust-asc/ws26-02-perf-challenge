@@ -78,6 +78,13 @@ bool host_pack_features_i32(
     bool cached,
     size_t total_remaining);
 
+bool host_pack_features_i32_fast(
+    const double* src,
+    int32_t* dst,
+    size_t count,
+    bool cached,
+    size_t total_remaining);
+
 void host_c20_to_f64(
     const uint8_t* src_buf,
     double* dst,
@@ -108,3 +115,6 @@ void host_scatter_add_cpu(
     const int64_t* coords,
     int N,
     int W);
+
+void* lf_alloc_dma_pinned(size_t bytes, bool& out_is_mmap);
+void lf_free_dma_pinned(void* ptr, size_t bytes, bool is_mmap);

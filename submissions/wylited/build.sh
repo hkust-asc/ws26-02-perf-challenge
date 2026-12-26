@@ -11,7 +11,7 @@ fi
 GOMP_DIR="$(dirname "$(g++ -print-file-name=libgomp.so)")"
 
 g++ -O3 -march=native -fopenmp -fPIC -std=c++17 -c host_transfer.cpp -o host_transfer.o
-nvcc -O3 -arch=sm_70 -std=c++17 -Xcompiler "-O3 -fopenmp -fPIC" -c legacyflow.cu -o legacyflow.o
+nvcc -O3 -arch=sm_70 -std=c++17 -Xcompiler "-O3 -march=native -fopenmp -fPIC" -c legacyflow.cu -o legacyflow.o
 nvcc -shared -arch=sm_70 host_transfer.o legacyflow.o -lcublas \
   -Xcompiler "-fopenmp" \
   -Xlinker -rpath,"$CUDA_LIB" \

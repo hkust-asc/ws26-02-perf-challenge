@@ -47,6 +47,31 @@ static int get_hw_threads() {
     return cached;
 }
 
+static int get_decode_threads() {
+    static int cached = 0;
+    if (cached == 0) {
+        cpu_set_t mask;
+        CPU_ZERO(&mask);
+        int cnt = 0;
+        if (sched_getaffinity(0, sizeof(mask), &mask) == 0) {
+            cnt = CPU_COUNT(&mask);
+        }
+        int mx = omp_get_max_threads();
+        if (cnt <= 0) cnt = mx;
+        int actual = std::max(1, std::min(cnt, mx));
+        if (const char* env_cpus = std::getenv("SLURM_CPUS_PER_TASK")) {
+            int s = std::atoi(env_cpus);
+            if (s > 0) actual = std::min(actual, s);
+        }
+        cached = std::min(4, actual);
+        if (const char* env_nt = std::getenv("LF_HW_THREADS")) {
+            int s = std::atoi(env_nt);
+            if (s > 0 && s <= mx) cached = s;
+        }
+    }
+    return cached;
+}
+
 static inline int32_t clamp_i24(int32_t q) {
     if (q > 8388607) return 8388607;
     if (q < -8388607) return -8388607;
@@ -162,9 +187,9 @@ void host_f64_to_f32_scan(
 
 void host_f32_to_f64(const float* src, double* dst, size_t n, bool use_nt) {
     if (n == 0) return;
-    const int nt = get_hw_threads();
-    const bool nt_store = use_nt && (n >= 65536);
+    const int nt = get_decode_threads();
     uintptr_t daddr = reinterpret_cast<uintptr_t>(dst);
+    const bool nt_store = use_nt && (n >= 65536) && ((daddr & 7u) == 0);
     const size_t mis = static_cast<size_t>(daddr & 31u);
     const size_t prefix = nt_store ? (mis ? std::min(n, (32 - mis) / sizeof(double)) : 0) : 0;
     const size_t rem = n - prefix;
@@ -173,8 +198,8 @@ void host_f32_to_f64(const float* src, double* dst, size_t n, bool use_nt) {
 
     for (size_t i = 0; i < prefix; ++i) dst[i] = static_cast<double>(src[i]);
 
-    if (n >= 65536 && vec_count > 0) {
-#pragma omp parallel num_threads(nt)
+    if (vec_count > 0) {
+#pragma omp parallel num_threads(nt) if (n >= 65536 && !omp_in_parallel())
         {
 #pragma omp for schedule(static)
             for (size_t i = prefix; i < vec_end; i += 8) {
@@ -191,15 +216,6 @@ void host_f32_to_f64(const float* src, double* dst, size_t n, bool use_nt) {
                 }
             }
             if (nt_store) _mm_sfence();
-        }
-    } else {
-        for (size_t i = prefix; i < vec_end; i += 8) {
-            __m128 f0 = _mm_loadu_ps(src + i);
-            __m128 f1 = _mm_loadu_ps(src + i + 4);
-            __m256d d0 = _mm256_cvtps_pd(f0);
-            __m256d d1 = _mm256_cvtps_pd(f1);
-            _mm256_storeu_pd(dst + i, d0);
-            _mm256_storeu_pd(dst + i + 4, d1);
         }
     }
 
@@ -344,7 +360,7 @@ void host_f64_to_int24_scan(
 
 void host_c20_to_f64(const uint8_t* src_buf, double* dst, size_t n, bool use_nt) {
     if (n == 0) return;
-    const int nt = get_hw_threads();
+    const int nt = get_decode_threads();
     const uint32_t* src_w = reinterpret_cast<const uint32_t*>(src_buf);
     const bool nt_store = use_nt && (n >= 65536) &&
                           ((reinterpret_cast<uintptr_t>(dst) & 63u) == 0);
@@ -359,7 +375,7 @@ void host_c20_to_f64(const uint8_t* src_buf, double* dst, size_t n, bool use_nt)
     const __m128i vmask16 = _mm_set1_epi32(0xFFFF);
 
     const size_t nfull = n >> 3;
-#pragma omp parallel num_threads(nt) if (n >= 65536)
+#pragma omp parallel num_threads(nt) if (n >= 65536 && !omp_in_parallel())
     {
 #pragma omp for schedule(static)
         for (size_t g = 0; g < nfull; ++g) {
@@ -634,11 +650,11 @@ bool host_pack_grid_triplets(
     const __m256d vcenter = _mm256_set1_pd(1048576.0);
     const __m256d vcenter2 = _mm256_set1_pd(2097152.0);
     const __m128i vmask11 = _mm_set1_epi32(2047);
-    const __m128i vfail = _mm_set1_epi32(-2097152); // 0xFFE00000
+    const __m128i vfail_ab = _mm_set1_epi32(-2097152); // 0xFFE00000
+    const __m128i vfail_c  = _mm_set1_epi32(-4194304); // 0xFFC00000
 
-    __m128i seen_a = _mm_setzero_si128();
-    __m128i seen_b = _mm_setzero_si128();
-    __m128i seen_c = _mm_setzero_si128();
+    __m128i seen_ab = _mm_setzero_si128();
+    __m128i seen_c  = _mm_setzero_si128();
     for (size_t i = 0; i < end48; i += 48) {
         lf_prefetch_in(src, i, total_remaining, 64);
         lf_prefetch_in(src, i + 16, total_remaining, 64);
@@ -653,9 +669,8 @@ bool host_pack_grid_triplets(
             __m128i a = _mm256_cvtpd_epi32(_mm256_fmadd_pd(x, vunit, vcenter));
             __m128i b = _mm256_cvtpd_epi32(_mm256_fmadd_pd(y, vunit, vcenter));
             __m128i c = _mm256_cvtpd_epi32(_mm256_fmadd_pd(z, vunit2, vcenter2));
-            seen_a = _mm_max_epu32(seen_a, a);
-            seen_b = _mm_max_epu32(seen_b, b);
-            seen_c = _mm_max_epu32(seen_c, c);
+            seen_ab = _mm_or_si128(seen_ab, _mm_or_si128(a, b));
+            seen_c  = _mm_or_si128(seen_c, c);
             __m128i w0 = _mm_or_si128(_mm_slli_epi32(a, 11), _mm_and_si128(c, vmask11));
             __m128i w1 = _mm_or_si128(_mm_slli_epi32(b, 11), _mm_srli_epi32(c, 11));
             if (cached) {
@@ -668,8 +683,7 @@ bool host_pack_grid_triplets(
         }
     }
     if (!cached) _mm_sfence();
-    __m128i seen = _mm_max_epu32(_mm_max_epu32(seen_a, seen_b), _mm_srli_epi32(seen_c, 1));
-    if (!_mm_testz_si128(seen, vfail)) return false;
+    if (!_mm_testz_si128(seen_ab, vfail_ab) || !_mm_testz_si128(seen_c, vfail_c)) return false;
 
     uint8_t* tail = dst + (end48 / 48) * 128;
     for (size_t i = end48; i < count; ++i) {
@@ -758,20 +772,36 @@ bool host_pack_features_i32(
     const __m128i lim = _mm_set1_epi32(2013265920); // 7.5 * 2^28
     const __m128i signbit = _mm_set1_epi32(static_cast<int32_t>(0x80000000u));
     auto convert = [&](size_t first, size_t stop) -> bool {
-        __m128i peak = _mm_setzero_si128();
+        __m128i p0 = _mm_setzero_si128();
+        __m128i p1 = _mm_setzero_si128();
+        __m128i p2 = _mm_setzero_si128();
+        __m128i p3 = _mm_setzero_si128();
         for (size_t i = first; i < stop; i += 16) {
             lf_prefetch_in(src, i, total_remaining, 96);
             lf_prefetch_in(src, i + 8, total_remaining, 96);
-            for (int k = 0; k < 16; k += 4) {
-                __m256d dv = _mm256_loadu_pd(src + i + k);
-                __m128i qi = _mm256_cvtpd_epi32(_mm256_mul_pd(dv, vscale));
-                peak = _mm_max_epu32(peak, _mm_abs_epi32(qi));
-                auto* od = reinterpret_cast<__m128i*>(dst + i + k);
-                if (cached) _mm_storeu_si128(od, qi);
-                else _mm_stream_si128(od, qi);
+            __m128i q0 = _mm256_cvtpd_epi32(_mm256_mul_pd(_mm256_loadu_pd(src + i + 0), vscale));
+            __m128i q1 = _mm256_cvtpd_epi32(_mm256_mul_pd(_mm256_loadu_pd(src + i + 4), vscale));
+            __m128i q2 = _mm256_cvtpd_epi32(_mm256_mul_pd(_mm256_loadu_pd(src + i + 8), vscale));
+            __m128i q3 = _mm256_cvtpd_epi32(_mm256_mul_pd(_mm256_loadu_pd(src + i + 12), vscale));
+            p0 = _mm_max_epu32(p0, _mm_abs_epi32(q0));
+            p1 = _mm_max_epu32(p1, _mm_abs_epi32(q1));
+            p2 = _mm_max_epu32(p2, _mm_abs_epi32(q2));
+            p3 = _mm_max_epu32(p3, _mm_abs_epi32(q3));
+            auto* od = reinterpret_cast<__m128i*>(dst + i);
+            if (cached) {
+                _mm_storeu_si128(od + 0, q0);
+                _mm_storeu_si128(od + 1, q1);
+                _mm_storeu_si128(od + 2, q2);
+                _mm_storeu_si128(od + 3, q3);
+            } else {
+                _mm_stream_si128(od + 0, q0);
+                _mm_stream_si128(od + 1, q1);
+                _mm_stream_si128(od + 2, q2);
+                _mm_stream_si128(od + 3, q3);
             }
         }
         if (!cached) _mm_sfence();
+        __m128i peak = _mm_max_epu32(_mm_max_epu32(p0, p1), _mm_max_epu32(p2, p3));
         return _mm_testz_si128(peak, signbit) != 0 &&
                _mm_movemask_ps(_mm_castsi128_ps(_mm_cmpgt_epi32(lim, peak))) == 0xF;
     };
@@ -794,6 +824,41 @@ bool host_pack_features_i32(
         double v = src[i];
         if (!(std::fabs(v) < 7.5)) return false;
         dst[i] = static_cast<int32_t>(std::nearbyint(v * FAST_FEAT_SCALE));
+    }
+    return true;
+}
+
+bool host_pack_features_i32_fast(
+    const double* src,
+    int32_t* dst,
+    size_t count,
+    bool cached,
+    size_t total_remaining) {
+    const size_t end16 = (count / 16) * 16;
+    const __m256d vscale = _mm256_set1_pd(FAST_FEAT_SCALE);
+    for (size_t i = 0; i < end16; i += 16) {
+        lf_prefetch_in(src, i, total_remaining, 96);
+        lf_prefetch_in(src, i + 8, total_remaining, 96);
+        __m128i q0 = _mm256_cvtpd_epi32(_mm256_mul_pd(_mm256_loadu_pd(src + i + 0), vscale));
+        __m128i q1 = _mm256_cvtpd_epi32(_mm256_mul_pd(_mm256_loadu_pd(src + i + 4), vscale));
+        __m128i q2 = _mm256_cvtpd_epi32(_mm256_mul_pd(_mm256_loadu_pd(src + i + 8), vscale));
+        __m128i q3 = _mm256_cvtpd_epi32(_mm256_mul_pd(_mm256_loadu_pd(src + i + 12), vscale));
+        auto* od = reinterpret_cast<__m128i*>(dst + i);
+        if (cached) {
+            _mm_storeu_si128(od + 0, q0);
+            _mm_storeu_si128(od + 1, q1);
+            _mm_storeu_si128(od + 2, q2);
+            _mm_storeu_si128(od + 3, q3);
+        } else {
+            _mm_stream_si128(od + 0, q0);
+            _mm_stream_si128(od + 1, q1);
+            _mm_stream_si128(od + 2, q2);
+            _mm_stream_si128(od + 3, q3);
+        }
+    }
+    if (!cached) _mm_sfence();
+    for (size_t i = end16; i < count; ++i) {
+        dst[i] = _mm_cvtsd_si32(_mm_set_sd(src[i] * FAST_FEAT_SCALE));
     }
     return true;
 }

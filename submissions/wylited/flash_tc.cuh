@@ -20,12 +20,14 @@ static constexpr unsigned DIR_BINS = 1u << DIR_BITS;
 static constexpr unsigned DIR_LIMIT = 16;
 static constexpr int V100_SMS = 80;
 static constexpr float PILOT_RATIO = 3.35f / 2.95f;
-static constexpr int P_SLOTS = 4;
+static constexpr int P_SLOTS = 8;
+static constexpr int DENSE_ROW_CAP = 64;
+static constexpr int DENSE_SPLITS = 16;
 
 struct TensorTile {
     float value[8];
     __device__ __forceinline__ void add(uint2 a, uint2 b) {
-        asm volatile(
+        asm(
             "mma.sync.aligned.m8n8k4.row.col.f32.f16.f16.f32 "
             "{%0,%1,%2,%3,%4,%5,%6,%7}, {%8,%9}, {%10,%11}, {%0,%1,%2,%3,%4,%5,%6,%7};"
             : "+f"(value[0]), "+f"(value[1]), "+f"(value[2]), "+f"(value[3]),
@@ -35,7 +37,7 @@ struct TensorTile {
 };
 
 __device__ __forceinline__ void mix_values(TensorTile& sum, uint2 a, uint2 b) {
-    asm volatile(
+    asm(
         "mma.sync.aligned.m8n8k4.row.row.f32.f16.f16.f32 "
         "{%0,%1,%2,%3,%4,%5,%6,%7}, {%8,%9}, {%10,%11}, {%0,%1,%2,%3,%4,%5,%6,%7};"
         : "+f"(sum.value[0]), "+f"(sum.value[1]), "+f"(sum.value[2]), "+f"(sum.value[3]),
@@ -67,10 +69,20 @@ __device__ __forceinline__ double warp_sum_d(double v) {
     return v;
 }
 
-static inline int feature_rows(int d) { return d > 96 ? 128 : 256; }
+__device__ __forceinline__ void atomic_max_float(float* addr, float val) {
+    int* addr_i = reinterpret_cast<int*>(addr);
+    int old = *addr_i;
+    while (__int_as_float(old) < val) {
+        int assumed = old;
+        old = atomicCAS(addr_i, assumed, __float_as_int(val));
+        if (old == assumed) break;
+    }
+}
+
+static inline int feature_rows(int) { return 256; }
 
 static inline bool diverse_keys(const double* p, int n, int d, double metric_norm2, float& spread) {
-    constexpr int samples = 128;
+    constexpr int samples = 64;
     double dot2 = 0.0, power = 0.0, norm_product = 0.0;
     double means[128] = {};
     for (int i = 0; i < samples; ++i) {
@@ -99,7 +111,7 @@ static inline bool diverse_keys(const double* p, int n, int d, double metric_nor
 
 static inline bool mixed_background(const double* grid, size_t cells) {
     if (cells < 8) return false;
-    constexpr int samples = 256;
+    constexpr int samples = 64;
     double sum = 0.0, sq = 0.0;
     const size_t groups = cells / 8;
     for (int i = 0; i < samples; ++i) {
@@ -129,7 +141,7 @@ static inline bool eligible(
     if (force_fp64_attn) return false;
     if (std::getenv("LF_NO_FLASH_TC") != nullptr) return false;
     if (H < 64 || W < 128 || cells < 65536) return false;
-    if (N < 3072 || N > 16384 || D < 56 || D > 128) return false;
+    if (N < 1536 || N > 16384 || D < 56 || D > 128) return false;
     const double t = static_cast<double>(steps) * dt;
     if (!(steps > 0 && steps <= 512 && dt > 0.0 && dt <= 0.25 && t >= 0.3 && t <= 12.0)) return false;
     double m2 = 0.0;
@@ -148,6 +160,7 @@ static inline bool eligible(
 
 struct PairData {
     bool concentrated;
+    bool one_slice;
     float* norms;
     float* secondary;
     float2* extra_stats;
@@ -165,6 +178,12 @@ struct PairData {
     float* tail;
     float* mass;
     unsigned* bitmap;
+    int* dense_rows;
+    int* dense_cnt;
+    double* dense_part;
+    float marg_min;
+    float marg_shift;
+    float rep_base;
 };
 
 __global__ void expand_norms_kernel(
@@ -203,7 +222,7 @@ __global__ void expand_norms_kernel(
 
 template <int dim>
 __global__ void prepare_flash_pairs_kernel(
-    const double* __restrict__ p,
+    const int32_t* __restrict__ p_i32,
     const double* __restrict__ q,
     PairData data,
     int length,
@@ -238,16 +257,16 @@ __global__ void prepare_flash_pairs_kernel(
     float q2 = 0.0f, p2 = 0.0f, max_key = 0.0f, max_query = 0.0f;
     #pragma unroll
     for (int which = 0; which < 2; ++which) {
-        const double* matrix = which ? q : p;
         uint4* buffer = which ? data.query : data.key;
         unsigned digits[4] = {}, remainder[4] = {};
         if (lane < vectors) {
             #pragma unroll
             for (int pair = 0; pair < 4; ++pair) {
                 int col = lane * 8 + pair * 2;
-                float a = (col < d) ? static_cast<float>(matrix[static_cast<size_t>(row) * d + col]) : 0.0f;
-                float b = (col + 1 < d) ? static_cast<float>(matrix[static_cast<size_t>(row) * d + col + 1]) : 0.0f;
+                float a, b;
                 if (which) {
+                    a = (col < d) ? static_cast<float>(q[static_cast<size_t>(row) * d + col]) : 0.0f;
+                    b = (col + 1 < d) ? static_cast<float>(q[static_cast<size_t>(row) * d + col + 1]) : 0.0f;
                     q2 += a * a + b * b;
                     max_query = fmaxf(max_query, fmaxf(fabsf(a), fabsf(b)));
                     constexpr float alpha = 0.125f;
@@ -255,9 +274,11 @@ __global__ void prepare_flash_pairs_kernel(
                     a *= conv;
                     b *= conv;
                 } else {
-                    int x = (col < d) ? __double2int_rn(p[static_cast<size_t>(row) * d + col] * FEATURE_SCALE) : 0;
-                    int y = (col + 1 < d) ? __double2int_rn(p[static_cast<size_t>(row) * d + col + 1] * FEATURE_SCALE) : 0;
+                    int x = (row < length && col < d) ? p_i32[static_cast<size_t>(row) * d + col] : 0;
+                    int y = (row < length && col + 1 < d) ? p_i32[static_cast<size_t>(row) * d + col + 1] : 0;
                     *reinterpret_cast<int2*>(data.values + static_cast<size_t>(sorted) * dim + col) = make_int2(x, y);
+                    a = static_cast<float>(x) * static_cast<float>(1.0 / FEATURE_SCALE);
+                    b = static_cast<float>(y) * static_cast<float>(1.0 / FEATURE_SCALE);
                     p2 += a * a + b * b;
                     max_key = fmaxf(max_key, fmaxf(fabsf(a), fabsf(b)));
                 }
@@ -300,15 +321,20 @@ __global__ void prepare_flash_pairs_kernel(
     }
 }
 
-template <int dim, int warps, bool partial, bool prefetch>
+template <int dim, int warps, bool partial, bool prefetch, bool OneSlice = false, bool DynSmem = false, bool AtomicMerge = false>
 __device__ __forceinline__ void stream_range(
     PairData data, int particles, int n, float gap, int* invalid, int block, int first, int end) {
     constexpr int vectors = dim / 8;
-    constexpr int key_words = 2 * 32 * vectors;
-    constexpr int shared_vectors = (dim == 128 && warps == 8) ? 8 : vectors;
-    constexpr int query_words = 16 * shared_vectors;
+    constexpr int key_slices = OneSlice ? 1 : 2;
+    constexpr int key_words = key_slices * 32 * vectors;
+    constexpr int shared_vectors = (DynSmem || OneSlice) ? vectors : ((dim == 128 && warps >= 4) ? 8 : vectors);
+    constexpr int query_slices = (DynSmem && !OneSlice) ? 2 : 1;
+    constexpr int query_words = query_slices * 16 * shared_vectors;
     constexpr int tiles = prefetch ? 2 : 1;
-    __shared__ uint4 cache[warps * query_words + tiles * key_words];
+    constexpr int static_words = (DynSmem && !OneSlice) ? 1 : (warps * query_words + tiles * key_words);
+    __shared__ uint4 static_cache[static_words];
+    extern __shared__ uint4 dyn_cache[];
+    uint4* cache = (DynSmem && !OneSlice) ? dyn_cache : static_cache;
 
     int lane = threadIdx.x & 31;
     int group = threadIdx.x >> 5;
@@ -327,8 +353,15 @@ __device__ __forceinline__ void stream_range(
     int first_key = (lane & 2) + (lane & 8);
     float base[2] = {data.bias[first_row], data.bias[first_row + 2]};
     float peak[2] = {-1.0e30f, -1.0e30f};
-    bool combine = (data.prefix > 0) && (row_start < data.prefix) && (first == data.prefix);
-    if (combine) {
+    bool combine = (!AtomicMerge) && (data.prefix > 0) && (row_start < data.prefix) && (first == data.prefix);
+    if constexpr (AtomicMerge) {
+        if (data.prefix > 0 && row_start < data.prefix) {
+            #pragma unroll
+            for (int i = 0; i < 2; ++i) {
+                peak[i] = data.norms[first_row + 2 * i];
+            }
+        }
+    } else if (combine) {
         #pragma unroll
         for (int i = 0; i < 2; ++i) {
             int row = first_row + 2 * i;
@@ -343,23 +376,28 @@ __device__ __forceinline__ void stream_range(
         if constexpr (dim <= 96) {
             ceiling[i] = pilot[i] + (data.concentrated ? 0.0f : base[i] * (0.2f / 2.95f));
         }
-        float repeated = 10.25f - fminf(1.0f, fmaxf(0.0f, (base[i] - 12.0f) * 0.25f));
-        margin[i] = data.concentrated ? repeated : fmaxf(11.2f, fminf(15.4f, adjusted - 0.35f));
+        float repeated = data.rep_base - fminf(1.0f, fmaxf(0.0f, (base[i] - 12.0f) * 0.25f));
+        margin[i] = OneSlice ? 16.0f : (data.concentrated ? repeated : fmaxf(data.marg_min, fminf(15.4f, adjusted - data.marg_shift)));
     }
 
-    constexpr int keep = prefetch ? vectors : 4;
-    uint4 residual[keep];
+    constexpr bool use_res_regs = (!OneSlice && !DynSmem);
+    constexpr int keep = use_res_regs ? (prefetch ? ((dim == 128 && warps == 4) ? 8 : vectors) : 4) : 0;
+    uint4 residual[keep ? keep : 1];
     const uint4* low = data.query + row_start * 2 * vectors + 16 * vectors;
-    #pragma unroll
-    for (int f = 0; f < keep; ++f) {
-        residual[f] = low[f * 16 + stripe(input_row ^ ((input_row & 8) >> 1), f)];
+    if constexpr (use_res_regs) {
+        #pragma unroll
+        for (int f = 0; f < keep; ++f) {
+            residual[f] = low[f * 16 + stripe(input_row ^ ((input_row & 8) >> 1), f)];
+        }
     }
     constexpr int extra = vectors - shared_vectors;
     uint4 high[extra ? extra : 1];
-    #pragma unroll
-    for (int f = shared_vectors; f < vectors; ++f) {
-        int qi = f * 16 + stripe(input_row ^ ((input_row & 8) >> 1), f);
-        high[f - shared_vectors] = data.query[row_start * 2 * vectors + qi];
+    if constexpr (extra > 0) {
+        #pragma unroll
+        for (int f = shared_vectors; f < vectors; ++f) {
+            int qi = f * 16 + stripe(input_row ^ ((input_row & 8) >> 1), f);
+            high[f - shared_vectors] = data.query[row_start * 2 * vectors + qi];
+        }
     }
 
     float total[2] = {};
@@ -394,16 +432,36 @@ __device__ __forceinline__ void stream_range(
         for (int f = 0; f < vectors; ++f) {
             int qi = f * 16 + stripe(input_row ^ ((input_row & 8) >> 1), f);
             uint4 qv = (f < shared_vectors) ? queries[qi] : high[f - shared_vectors];
-            uint4 rv = (f < keep) ? residual[f] : __ldg(low + qi);
+            if constexpr (OneSlice) {
+                int ki0 = f * 32 + stripe(input_key, f);
+                #pragma unroll
+                for (int tile = 0; tile < 2; ++tile) {
+                    uint4 pv = keys[ki0 + tile * 16];
+                    dot[tile].add(low_words(qv), low_words(pv));
+                    dot[tile].add(high_words(qv), high_words(pv));
+                }
+            } else {
+                uint4 rv = DynSmem ? queries[qi + 16 * vectors]
+                                   : ((f < keep) ? residual[f] : __ldg(low + qi));
+                int ki0 = f * 32 + stripe(input_key, f);
+                #pragma unroll
+                for (int tile = 0; tile < 2; ++tile) {
+                    uint4 pv = keys[ki0 + tile * 16];
+                    uint4 sv = keys[ki0 + tile * 16 + 32 * vectors];
+                    dot[tile].add(low_words(qv), low_words(pv));
+                    dot[tile].add(high_words(qv), high_words(pv));
+                    dot[tile].add(low_words(rv), low_words(sv));
+                    dot[tile].add(high_words(rv), high_words(sv));
+                }
+            }
+        }
+
+        if constexpr (OneSlice) {
+            constexpr float ONE_SLICE_CORR = 65.0f / 64.0f;
             #pragma unroll
             for (int tile = 0; tile < 2; ++tile) {
-                int ki = f * 32 + stripe(input_key, f) + tile * 16;
-                uint4 pv = keys[ki];
-                uint4 sv = keys[ki + 32 * vectors];
-                dot[tile].add(low_words(qv), low_words(pv));
-                dot[tile].add(high_words(qv), high_words(pv));
-                dot[tile].add(low_words(rv), low_words(sv));
-                dot[tile].add(high_words(rv), high_words(sv));
+                #pragma unroll
+                for (int k = 0; k < 8; ++k) dot[tile].value[k] *= ONE_SLICE_CORR;
             }
         }
 
@@ -461,12 +519,15 @@ __device__ __forceinline__ void stream_range(
                 pair[k] = gather_row(half_pair(weights[0], weights[1]),
                                      half_pair(weights[2], weights[3]), lane);
             }
+            uint2 other_pair[2];
+            #pragma unroll
+            for (int k = 0; k < 2; ++k) {
+                other_pair[k] = make_uint2(__shfl_xor_sync(0xffffffffu, pair[k].x, 8),
+                                           __shfl_xor_sync(0xffffffffu, pair[k].y, 8));
+            }
             #pragma unroll
             for (int k = 0; k < 4; ++k) {
-                uint2 own = pair[k & 1];
-                uint2 other = make_uint2(__shfl_xor_sync(0xffffffffu, own.x, 8),
-                                         __shfl_xor_sync(0xffffffffu, own.y, 8));
-                uint2 weight = (k < 2) ? own : other;
+                uint2 weight = (k < 2) ? pair[k] : other_pair[k - 2];
                 #pragma unroll
                 for (int f = 0; f < dim / 16; ++f) {
                     int vector = 2 * f + ((lane & 8) >> 3);
@@ -495,12 +556,17 @@ __device__ __forceinline__ void stream_range(
         sum += __shfl_xor_sync(0xffffffffu, sum, 8);
         if (!(lane & 10)) {
             if (first > 0) {
-                if (combine) {
-                    float2 prev = data.extra_stats[row];
-                    peak[i] = fmaxf(peak[i], prev.x);
-                    sum += prev.y;
+                if constexpr (AtomicMerge) {
+                    atomic_max_float(&data.extra_stats[row].x, peak[i]);
+                    atomicAdd(&data.extra_stats[row].y, sum);
+                } else {
+                    if (combine) {
+                        float2 prev = data.extra_stats[row];
+                        peak[i] = fmaxf(peak[i], prev.x);
+                        sum += prev.y;
+                    }
+                    data.extra_stats[row] = make_float2(peak[i], sum);
                 }
-                data.extra_stats[row] = make_float2(peak[i], sum);
             } else {
                 data.norms[row] = peak[i];
                 data.mass[row] = sum;
@@ -513,24 +579,33 @@ __device__ __forceinline__ void stream_range(
             for (int j = 0; j < 2; ++j) {
                 int index = row * dim + f * 16 + first_key + 4 * j;
                 float* pv = output[f].value + 2 * i + 4 * j;
-                float2* addr = reinterpret_cast<float2*>((first > 0 ? data.secondary : data.tail) + index);
-                float2 out_p = make_float2(pv[0], pv[1]);
-                if (combine) {
-                    float2 old = *addr;
-                    out_p.x += old.x;
-                    out_p.y += old.y;
+                if constexpr (AtomicMerge) {
+                    if (first > 0) {
+                        atomicAdd(data.secondary + index, pv[0]);
+                        atomicAdd(data.secondary + index + 1, pv[1]);
+                    } else {
+                        *reinterpret_cast<float2*>(data.tail + index) = make_float2(pv[0], pv[1]);
+                    }
+                } else {
+                    float2* addr = reinterpret_cast<float2*>((first > 0 ? data.secondary : data.tail) + index);
+                    float2 out_p = make_float2(pv[0], pv[1]);
+                    if (combine) {
+                        float2 old = *addr;
+                        out_p.x += old.x;
+                        out_p.y += old.y;
+                    }
+                    *addr = out_p;
                 }
-                *addr = out_p;
             }
         }
     }
 }
 
-template <int dim, int warps, bool partial, bool prefetch, bool split>
+template <int dim, int warps, bool partial, bool prefetch, bool split, bool OneSlice = false, bool DynSmem = false>
 __global__ __launch_bounds__(32 * warps, prefetch ? 1 : 3)
 void stream_pairs_kernel(PairData data, int particles, int n, float gap, int* invalid) {
     if constexpr (!split) {
-        stream_range<dim, warps, partial, prefetch>(data, particles, n, gap, invalid, blockIdx.x, 0, n);
+        stream_range<dim, warps, partial, prefetch, OneSlice, DynSmem>(data, particles, n, gap, invalid, blockIdx.x, 0, n);
         return;
     }
     int tiles = n / 32;
@@ -540,21 +615,72 @@ void stream_pairs_kernel(PairData data, int particles, int n, float gap, int* in
         int query = index / tiles;
         int offset = index - query * tiles;
         int count = min(stop - index, tiles - offset);
-        stream_range<dim, warps, partial, prefetch>(data, particles, n, gap, invalid,
-                                                    query, 32 * offset, 32 * (offset + count));
+        stream_range<dim, warps, partial, prefetch, OneSlice, DynSmem>(data, particles, n, gap, invalid,
+                                                                       query, 32 * offset, 32 * (offset + count));
         __syncthreads();
         index += count;
     }
 }
 
-template <int dim, bool partial, bool first_pass>
+__global__ void init_bal_p2_kernel(
+    float2* __restrict__ extra_stats,
+    float* __restrict__ secondary,
+    int prefix,
+    int n_pad,
+    int dim) {
+    const int n_rows = n_pad - prefix;
+    const int tid = blockIdx.x * blockDim.x + threadIdx.x;
+    if (tid < n_rows) {
+        extra_stats[prefix + tid] = make_float2(-1.0e30f, 0.0f);
+    }
+    const size_t sec_n = static_cast<size_t>(n_rows) * dim;
+    const size_t base = static_cast<size_t>(prefix) * dim;
+    for (size_t i = static_cast<size_t>(tid); i < sec_n; i += static_cast<size_t>(gridDim.x) * blockDim.x) {
+        secondary[base + i] = 0.0f;
+    }
+}
+
+template <int dim, bool partial>
+__global__ __launch_bounds__(256, 1)
+void square_pairs_bal_kernel(PairData data, int particles, int n, float gap, int* invalid) {
+    const int Q_pref = data.prefix / 128;
+    const int Q_rem = (n - data.prefix) / 128;
+    const int pref_tiles = (n - data.prefix) / 32;
+    const int full_tiles = n / 32;
+    const int q_pref_total = Q_pref * pref_tiles;
+    const int total_tiles = q_pref_total + Q_rem * full_tiles;
+    const int tpb = (total_tiles + V100_SMS - 1) / V100_SMS;
+    int idx = static_cast<int>(blockIdx.x) * tpb;
+    const int stop = min(idx + tpb, total_tiles);
+    while (idx < stop) {
+        int qblk, kt0, cnt;
+        if (idx < q_pref_total) {
+            qblk = idx / pref_tiles;
+            int off = idx - qblk * pref_tiles;
+            kt0 = (data.prefix / 32) + off;
+            cnt = min(stop - idx, pref_tiles - off);
+        } else {
+            int ridx = idx - q_pref_total;
+            qblk = Q_pref + ridx / full_tiles;
+            int off = ridx - (qblk - Q_pref) * full_tiles;
+            kt0 = off;
+            cnt = min(stop - idx, full_tiles - off);
+        }
+        stream_range<dim, 8, partial, true, false, false, true>(
+            data, particles, n, gap, invalid, qblk, 32 * kt0, 32 * (kt0 + cnt));
+        __syncthreads();
+        idx += cnt;
+    }
+}
+
+template <int dim, bool partial, bool first_pass, bool DynSmem = false>
 __global__ __launch_bounds__(256, 1)
 void square_pairs_kernel(PairData data, int particles, int n, float gap, int* invalid) {
     int index = blockIdx.x;
     int half = data.prefix / 2;
     if constexpr (first_pass) {
         int begin = (index & 1) * half;
-        stream_range<dim, 8, partial, true>(data, particles, n, gap, invalid, index / 2, begin, begin + half);
+        stream_range<dim, 8, partial, true, false, DynSmem>(data, particles, n, gap, invalid, index / 2, begin, begin + half);
     } else {
         int paired = data.prefix / 128;
         int first = (index < paired) ? data.prefix : half;
@@ -562,7 +688,7 @@ void square_pairs_kernel(PairData data, int particles, int n, float gap, int* in
         int passes = (index + paired < n / 128) ? 2 : 1;
         #pragma unroll 1
         for (int pass = 0; pass < passes; ++pass) {
-            stream_range<dim, 8, partial, true>(data, particles, n, gap, invalid, index, first, end);
+            stream_range<dim, 8, partial, true, false, DynSmem>(data, particles, n, gap, invalid, index, first, end);
             __syncthreads();
             index += paired;
             first = 0;
@@ -574,11 +700,11 @@ void square_pairs_kernel(PairData data, int particles, int n, float gap, int* in
 template <int dim>
 static inline void launch_first_square(cudaStream_t stream, PairData data, int particles, int n, int* invalid) {
     float gap = 23.0f + 0.5f * log2f(static_cast<float>(n) / 8192.0f);
-    square_pairs_kernel<dim, false, true><<<data.prefix / 64, 256, 0, stream>>>(data, particles, n, gap, invalid);
+    square_pairs_kernel<dim, false, true, false><<<data.prefix / 64, 256, 0, stream>>>(data, particles, n, gap, invalid);
 }
 
-template <int dim, int warps>
-__global__ __launch_bounds__(32 * warps, dim == 128 ? 7 : (warps == 4 ? 8 : 4))
+template <int dim, int warps, bool Fp32Pool = true>
+__global__ __launch_bounds__(32 * warps, (dim == 128) ? ((warps == 8) ? 4 : 7) : ((warps == 4) ? 7 : 4))
 void flash_tc_refine_kernel(
     const int32_t* __restrict__ p,
     const double* __restrict__ q,
@@ -596,24 +722,39 @@ void flash_tc_refine_kernel(
     int group = threadIdx.x >> 5;
     int row = blockIdx.x;
 
-    double query[width], pool[width] = {};
+    double query[width];
+    using PoolT = typename std::conditional<Fp32Pool, float, double>::type;
+    PoolT pool[width] = {};
     #pragma unroll
     for (int j = 0; j < width; ++j) {
         int f = pack * (lane % lanes + lanes * (j / pack)) + (j % pack);
-        query[j] = (f < d) ? (q[static_cast<size_t>(row) * d + f] * (dim > 64 ? 0x1.71547652b82fep-28 : 0x1p-28)) : 0.0;
+        query[j] = (f < d) ? (__ldcs(q + static_cast<size_t>(row) * d + f) * (dim > 64 ? 0x1.71547652b82fep-28 : 0x1p-28)) : 0.0;
     }
 
     const unsigned* bitmap = data.bitmap + static_cast<size_t>(row / 4) * (n / 32 * 4) + (row & 3);
-    constexpr int limit = 4096;
+    constexpr int limit = 2048;
     __shared__ unsigned short selected[limit];
     __shared__ unsigned count;
     if (threadIdx.x == 0) count = 0;
     __syncthreads();
     int tiles = n / 32;
-    for (int tile = threadIdx.x; tile < tiles; tile += 32 * warps) {
-        unsigned mask = bitmap[4 * tile];
+    int tiles_aligned = (tiles + 31) & ~31;
+    for (int tile = threadIdx.x; tile < tiles_aligned; tile += 32 * warps) {
+        unsigned mask = (tile < tiles) ? __ldcs(bitmap + 4 * tile) : 0u;
+        int c = __popc(mask);
+        int pref = c;
+        #pragma unroll
+        for (int off = 1; off < 32; off <<= 1) {
+            int t = __shfl_up_sync(0xffffffffu, pref, off);
+            if (lane >= off) pref += t;
+        }
+        unsigned warp_base = 0u;
+        if (lane == 31 && pref > 0) {
+            warp_base = atomicAdd(&count, static_cast<unsigned>(pref));
+        }
+        unsigned base = __shfl_sync(0xffffffffu, warp_base, 31);
         if (mask) {
-            unsigned next = atomicAdd(&count, __popc(mask));
+            unsigned next = base + static_cast<unsigned>(pref - c);
             while (mask && next < limit) {
                 selected[next++] = static_cast<unsigned short>(32 * tile + __ffs(mask) - 1);
                 mask &= mask - 1;
@@ -628,6 +769,16 @@ void flash_tc_refine_kernel(
     float2 stats = split ? data.extra_stats[row] : make_float2(-1.0e30f, 0.0f);
     float pilot = data.bias[row] * PILOT_RATIO;
     bool dense = (count > limit) || (fmaxf(data.norms[row], stats.x) < pilot - 2.1f);
+    __shared__ bool sh_offload;
+    if (dense && data.dense_rows != nullptr && data.dense_cnt != nullptr) {
+        if (threadIdx.x == 0) {
+            int pos = atomicAdd(data.dense_cnt, 1);
+            sh_offload = (pos < DENSE_ROW_CAP);
+            if (sh_offload) data.dense_rows[pos] = row;
+        }
+        __syncthreads();
+        if (sh_offload) return;
+    }
     unsigned work = dense ? static_cast<unsigned>(particles) : count;
     double mass = 0.0;
 
@@ -687,7 +838,10 @@ void flash_tc_refine_kernel(
         if (static_cast<unsigned>(i) >= work) weight = 0.0;
         mass += weight;
         #pragma unroll
-        for (int j = 0; j < width; ++j) pool[j] += weight * static_cast<double>(key[j]);
+        for (int j = 0; j < width; ++j) {
+            if constexpr (Fp32Pool) pool[j] = fmaf(static_cast<float>(weight), static_cast<float>(key[j]), pool[j]);
+            else pool[j] += weight * static_cast<double>(key[j]);
+        }
     }
 
     __shared__ double partial[warps][dim + 1];
@@ -701,7 +855,7 @@ void flash_tc_refine_kernel(
         #pragma unroll
         for (int j = 0; j < width; ++j) {
             int f = pack * (lane + lanes * (j / pack)) + (j % pack);
-            partial[group][f] = pool[j] * (1.0 / FEATURE_SCALE);
+            partial[group][f] = static_cast<double>(pool[j]) * (1.0 / FEATURE_SCALE);
         }
     }
     if (lane == 0) partial[group][dim] = mass;
@@ -729,7 +883,8 @@ void flash_tc_refine_kernel(
     norm = warp_sum_d(norm);
     if (lane == 0) {
         double value = norm / (total * total);
-        if (!(total > 0.0 && light < 0.6 * total && value > 3.0 && value <= 256.0 && isfinite(value))) {
+        const double max_light = data.one_slice ? 0.02 : 0.6;
+        if (!(total > 0.0 && light < max_light * total && value > 3.0 && value <= 256.0 && isfinite(value))) {
             atomicExch(invalid, 1);
             return;
         }
@@ -738,6 +893,186 @@ void flash_tc_refine_kernel(
             int64_t pos = data.coords[2 * static_cast<size_t>(row)] * data.width +
                           data.coords[2 * static_cast<size_t>(row) + 1];
             atomicAdd(data.deposits + pos, value);
+        }
+    }
+}
+
+template <int dim>
+__global__ __launch_bounds__(128, 4)
+void refine_dense_stage1_kernel(
+    const int32_t* __restrict__ p,
+    const double* __restrict__ q,
+    PairData data,
+    int d,
+    int particles) {
+    const int cnt = min(*data.dense_cnt, DENSE_ROW_CAP);
+    if (cnt <= 0) return;
+    constexpr int lanes = (dim == 64) ? 8 : 16;
+    constexpr int pack = (dim % (lanes * 4) == 0) ? 4 : 2;
+    constexpr int width = dim / lanes;
+    constexpr int parallel = 32 / lanes;
+    const int lane = threadIdx.x & 31;
+    const int group = threadIdx.x >> 5;
+    __shared__ double sh_acc[4][dim];
+    __shared__ double sh_m[4];
+    __shared__ double sh_l[4];
+    const int total_tasks = cnt * DENSE_SPLITS;
+    for (int task = blockIdx.x; task < total_tasks; task += gridDim.x) {
+        const int ri = task / DENSE_SPLITS;
+        const int ch = task - ri * DENSE_SPLITS;
+        const int row = data.dense_rows[ri];
+        const int jb = static_cast<int>((static_cast<long long>(particles) * ch) / DENSE_SPLITS);
+        const int je = static_cast<int>((static_cast<long long>(particles) * (ch + 1)) / DENSE_SPLITS);
+        double query[width];
+        double acc[width];
+        #pragma unroll
+        for (int j = 0; j < width; ++j) {
+            int f = pack * (lane % lanes + lanes * (j / pack)) + (j % pack);
+            query[j] = (f < d) ? (__ldcs(q + static_cast<size_t>(row) * d + f) * (1.0 / FEATURE_SCALE)) : 0.0;
+            acc[j] = 0.0;
+        }
+        double m = -INFINITY;
+        double l = 0.0;
+        for (int batch = jb + group * parallel; batch < je; batch += 4 * parallel) {
+            int i = batch + lane / lanes;
+            int col = (i < je) ? i : jb;
+            int key[width];
+            #pragma unroll
+            for (int j = 0; j < width; j += pack) {
+                const int32_t* src = p + static_cast<size_t>(col) * dim + pack * (lane % lanes) + lanes * j;
+                if constexpr (pack == 4) {
+                    int4 v = *reinterpret_cast<const int4*>(src);
+                    key[j] = v.x; key[j + 1] = v.y; key[j + 2] = v.z; key[j + 3] = v.w;
+                } else {
+                    int2 v = *reinterpret_cast<const int2*>(src);
+                    key[j] = v.x; key[j + 1] = v.y;
+                }
+            }
+            double score = 0.0;
+            #pragma unroll
+            for (int j = 0; j < width; ++j) score += query[j] * static_cast<double>(key[j]);
+            #pragma unroll
+            for (int k = lanes / 2; k > 0; k >>= 1) score += __shfl_xor_sync(0xffffffffu, score, k);
+            if (i < je) {
+                if (score > m) {
+                    double sf = (m == -INFINITY) ? 0.0 : exp(m - score);
+                    l *= sf;
+                    #pragma unroll
+                    for (int j = 0; j < width; ++j) acc[j] *= sf;
+                    m = score;
+                }
+                double w = exp(score - m);
+                l += w;
+                #pragma unroll
+                for (int j = 0; j < width; ++j) acc[j] = fma(w, static_cast<double>(key[j]), acc[j]);
+            }
+        }
+        double m_w = m;
+        #pragma unroll
+        for (int step = lanes; step < 32; step <<= 1) {
+            m_w = fmax(m_w, __shfl_xor_sync(0xffffffffu, m_w, step));
+        }
+        double sf_w = (m == -INFINITY) ? 0.0 : exp(m - m_w);
+        double l_w = l * sf_w;
+        #pragma unroll
+        for (int step = lanes; step < 32; step <<= 1) {
+            l_w += __shfl_xor_sync(0xffffffffu, l_w, step);
+        }
+        #pragma unroll
+        for (int j = 0; j < width; ++j) {
+            double v = acc[j] * sf_w;
+            #pragma unroll
+            for (int step = lanes; step < 32; step <<= 1) {
+                v += __shfl_xor_sync(0xffffffffu, v, step);
+            }
+            if (lane < lanes) {
+                int f = pack * (lane + lanes * (j / pack)) + (j % pack);
+                sh_acc[group][f] = v;
+            }
+        }
+        if (lane == 0) {
+            sh_m[group] = m_w;
+            sh_l[group] = l_w;
+        }
+        __syncthreads();
+        if (group == 0) {
+            double m_ch = fmax(fmax(sh_m[0], sh_m[1]), fmax(sh_m[2], sh_m[3]));
+            double s0 = (sh_m[0] == -INFINITY) ? 0.0 : exp(sh_m[0] - m_ch);
+            double s1 = (sh_m[1] == -INFINITY) ? 0.0 : exp(sh_m[1] - m_ch);
+            double s2 = (sh_m[2] == -INFINITY) ? 0.0 : exp(sh_m[2] - m_ch);
+            double s3 = (sh_m[3] == -INFINITY) ? 0.0 : exp(sh_m[3] - m_ch);
+            double* dst = data.dense_part + (static_cast<size_t>(ri) * DENSE_SPLITS + ch) * (dim + 2);
+            if (lane == 0) {
+                dst[0] = m_ch;
+                dst[1] = sh_l[0] * s0 + sh_l[1] * s1 + sh_l[2] * s2 + sh_l[3] * s3;
+            }
+            for (int f = lane; f < dim; f += 32) {
+                dst[2 + f] = sh_acc[0][f] * s0 + sh_acc[1][f] * s1 + sh_acc[2][f] * s2 + sh_acc[3][f] * s3;
+            }
+        }
+        __syncthreads();
+    }
+}
+
+template <int dim>
+__global__ __launch_bounds__(128, 4)
+void refine_dense_stage2_kernel(
+    double* __restrict__ energy,
+    PairData data,
+    int d,
+    int* __restrict__ invalid) {
+    const int cnt = min(*data.dense_cnt, DENSE_ROW_CAP);
+    if (blockIdx.x >= cnt) return;
+    const int ri = blockIdx.x;
+    const int row = data.dense_rows[ri];
+    const int stride = dim + 2;
+    const double* base = data.dense_part + static_cast<size_t>(ri) * DENSE_SPLITS * stride;
+    __shared__ double sh_sc[DENSE_SPLITS];
+    __shared__ double sh_total;
+    __shared__ double sh_red[4];
+    if (threadIdx.x == 0) {
+        double M = -INFINITY;
+        for (int ch = 0; ch < DENSE_SPLITS; ++ch) M = fmax(M, base[ch * stride]);
+        double tot = 0.0;
+        for (int ch = 0; ch < DENSE_SPLITS; ++ch) {
+            double mc = base[ch * stride];
+            double sc = (mc == -INFINITY) ? 0.0 : exp(mc - M);
+            sh_sc[ch] = sc;
+            tot += base[ch * stride + 1] * sc;
+        }
+        sh_total = tot;
+    }
+    __syncthreads();
+    double lnorm = 0.0;
+    for (int f = threadIdx.x; f < d; f += blockDim.x) {
+        double v = 0.0;
+        for (int ch = 0; ch < DENSE_SPLITS; ++ch) {
+            v += base[ch * stride + 2 + f] * sh_sc[ch];
+        }
+        v *= (1.0 / FEATURE_SCALE);
+        lnorm += v * v;
+    }
+    lnorm = warp_sum_d(lnorm);
+    int lane = threadIdx.x & 31;
+    int wid = threadIdx.x >> 5;
+    if (lane == 0) sh_red[wid] = lnorm;
+    __syncthreads();
+    if (wid == 0) {
+        double v = (lane < 4) ? sh_red[lane] : 0.0;
+        v = warp_sum_d(v);
+        if (lane == 0) {
+            double total = sh_total;
+            double value = (total > 0.0) ? (v / (total * total)) : 0.0;
+            if (!(total > 0.0 && value > 3.0 && value <= 256.0 && isfinite(value))) {
+                atomicExch(invalid, 1);
+                return;
+            }
+            energy[row] = value;
+            if (data.deposits) {
+                int64_t pos = data.coords[2 * static_cast<size_t>(row)] * data.width +
+                              data.coords[2 * static_cast<size_t>(row) + 1];
+                atomicAdd(data.deposits + pos, value);
+            }
         }
     }
 }
@@ -776,6 +1111,9 @@ struct FlashTcState {
     cudaEvent_t ev_prefix_done = nullptr;
     cudaEvent_t ev_energy_ready = nullptr;
 
+    int32_t* h_p_base = nullptr;
+    size_t h_p_bytes = 0;
+    bool h_p_mmap = false;
     int32_t* h_p_slot[P_SLOTS]{};
     size_t h_p_slot_cap = 0;
     int* d_invalid = nullptr;
@@ -810,6 +1148,9 @@ struct FlashTcState {
     unsigned* d_directions = nullptr;
     size_t d_directions_cap = 0;
     unsigned* d_dir_hist = nullptr;
+    int* d_dense_rows = nullptr;
+    int* d_dense_cnt = nullptr;
+    double* d_dense_part = nullptr;
 
     template <typename T>
     static bool ensure_dev(T*& ptr, size_t& cap, size_t need) {
@@ -835,6 +1176,15 @@ struct FlashTcState {
         if (cudaMalloc(&d_invalid, sizeof(int)) != cudaSuccess) return -1;
         if (cudaHostAlloc(&h_invalid, sizeof(int), cudaHostAllocDefault) != cudaSuccess) return -1;
         if (cudaMalloc(&d_dir_hist, 2 * DIR_BINS * sizeof(unsigned)) != cudaSuccess) return -1;
+        if (cudaMalloc(&d_dense_rows, DENSE_ROW_CAP * sizeof(int)) != cudaSuccess) return -1;
+        if (cudaMalloc(&d_dense_cnt, sizeof(int)) != cudaSuccess) return -1;
+        if (cudaMalloc(&d_dense_part, static_cast<size_t>(DENSE_ROW_CAP) * DENSE_SPLITS * 130 * sizeof(double)) != cudaSuccess) return -1;
+        auto cfg_max_smem = [](const void* fn) {
+            cudaFuncSetAttribute(fn, cudaFuncAttributePreferredSharedMemoryCarveout, cudaSharedmemCarveoutMaxShared);
+        };
+        cfg_max_smem(reinterpret_cast<const void*>(flash_tc_refine_kernel<64, 4, true>));
+        cfg_max_smem(reinterpret_cast<const void*>(flash_tc_refine_kernel<96, 8, true>));
+        cfg_max_smem(reinterpret_cast<const void*>(flash_tc_refine_kernel<128, 4, true>));
         *h_invalid = 0;
         init = true;
         return 0;
@@ -843,15 +1193,23 @@ struct FlashTcState {
     bool ensure_workspace(int N, int D, int n_pad, int dim) {
         size_t slice_words = static_cast<size_t>(feature_rows(D)) * D;
         if (slice_words > h_p_slot_cap) {
-            for (int i = 0; i < P_SLOTS; ++i) {
-                if (h_p_slot[i]) cudaFreeHost(h_p_slot[i]);
-                h_p_slot[i] = nullptr;
+            if (h_p_base) {
+                lf_free_dma_pinned(h_p_base, h_p_bytes, h_p_mmap);
+                h_p_base = nullptr;
+                h_p_bytes = 0;
             }
+            for (int i = 0; i < P_SLOTS; ++i) h_p_slot[i] = nullptr;
+            size_t slot_bytes = ((slice_words * sizeof(int32_t) + 4095) / 4096) * 4096;
+            size_t total_bytes = slot_bytes * P_SLOTS;
+            uint8_t* raw = static_cast<uint8_t*>(lf_alloc_dma_pinned(total_bytes, h_p_mmap));
+            if (!raw) {
+                h_p_slot_cap = 0;
+                return false;
+            }
+            h_p_base = reinterpret_cast<int32_t*>(raw);
+            h_p_bytes = total_bytes;
             for (int i = 0; i < P_SLOTS; ++i) {
-                if (cudaHostAlloc(&h_p_slot[i], slice_words * sizeof(int32_t), cudaHostAllocDefault) != cudaSuccess) {
-                    h_p_slot_cap = 0;
-                    return false;
-                }
+                h_p_slot[i] = reinterpret_cast<int32_t*>(raw + static_cast<size_t>(i) * slot_bytes);
             }
             h_p_slot_cap = slice_words;
         }
@@ -875,9 +1233,10 @@ struct FlashTcState {
                ensure_dev(d_directions, d_directions_cap, static_cast<size_t>(n_pad));
     }
 
-    PairData make_pair_data(int prefix, bool concentrated, const int64_t* coords, double* deposits, int width) const {
+    PairData make_pair_data(int prefix, bool concentrated, const int64_t* coords, double* deposits, int width, bool one_slice = false, int D = 128, int steps = 1) const {
         PairData data{};
         data.concentrated = concentrated;
+        data.one_slice = one_slice;
         data.norms = d_norms;
         data.secondary = d_secondary;
         data.extra_stats = d_extra_stats;
@@ -895,6 +1254,13 @@ struct FlashTcState {
         data.tail = d_tail;
         data.mass = d_mass;
         data.bitmap = d_bitmap;
+        data.dense_rows = d_dense_rows;
+        data.dense_cnt = d_dense_cnt;
+        data.dense_part = d_dense_part;
+        const bool loose_diff = (D <= 64 && steps >= 64);
+        data.marg_min = loose_diff ? 9.25f : 11.2f;
+        data.marg_shift = loose_diff ? 1.8f : 0.35f;
+        data.rep_base = 10.25f;
         return data;
     }
 
@@ -914,11 +1280,13 @@ struct FlashTcState {
         int D,
         int n_pad,
         int dim,
-        float spread) {
+        float spread,
+        bool skip_mc_copy = false) {
         const size_t slice_rows = static_cast<size_t>(feature_rows(D));
-        const size_t slice_words = slice_rows * D;
         const int tiles = n_pad / 128;
-        const int rows_per_proj = data.prefix ? n_pad : ((tiles + 3) / 4) * 128;
+        const int half_pref = (data.prefix / 2 / static_cast<int>(slice_rows)) * static_cast<int>(slice_rows);
+        const int rows_per_proj = data.prefix ? (half_pref > 0 ? half_pref : 1024)
+                                              : ((N <= 3072) ? ((tiles + 1) / 2) * 128 : ((tiles + 3) / 4) * 128);
         const double scale = 1.0 / std::sqrt(static_cast<double>(D));
         const double zero = 0.0;
         cudaStream_t prev_cublas_stream = nullptr;
@@ -930,9 +1298,12 @@ struct FlashTcState {
         } guard{cublas, prev_cublas_stream};
 
         if (cudaMemsetAsync(d_invalid, 0, sizeof(int), s_comp) != cudaSuccess) return false;
+        if (cudaMemsetAsync(d_dense_cnt, 0, sizeof(int), s_comp) != cudaSuccess) return false;
         if (cudaMemsetAsync(d_dir_hist, 0, 2 * DIR_BINS * sizeof(unsigned), s_comp) != cudaSuccess) return false;
-        if (cudaMemcpyAsync(d_m, host_m, static_cast<size_t>(D) * D * sizeof(double), cudaMemcpyHostToDevice, s_comp) != cudaSuccess) return false;
-        if (cudaMemcpyAsync(d_coords, host_coords, static_cast<size_t>(N) * 2 * sizeof(int64_t), cudaMemcpyHostToDevice, s_up) != cudaSuccess) return false;
+        if (!skip_mc_copy) {
+            if (cudaMemcpyAsync(d_m, host_m, static_cast<size_t>(D) * D * sizeof(double), cudaMemcpyHostToDevice, s_comp) != cudaSuccess) return false;
+            if (cudaMemcpyAsync(d_coords, host_coords, static_cast<size_t>(N) * 2 * sizeof(int64_t), cudaMemcpyHostToDevice, s_up) != cudaSuccess) return false;
+        }
 
         int projected = 0;
         size_t slot_idx = 0;
@@ -942,12 +1313,7 @@ struct FlashTcState {
             size_t off = static_cast<size_t>(first) * D;
             int slot = static_cast<int>(slot_idx % P_SLOTS);
             if (feat_packer) {
-                if (slot_idx >= static_cast<size_t>(P_SLOTS - 1)) {
-                    int rel_slot = (slot + 1) % P_SLOTS;
-                    if (cudaEventSynchronize(ev_p_slot[rel_slot]) != cudaSuccess) return false;
-                    feat_packer->available.store(static_cast<int64_t>(off + 2 * slice_words), std::memory_order_release);
-                }
-                if (!feat_packer->wait_for(static_cast<size_t>(end) * D)) return false;
+                if (!feat_packer->wait_chunk(slot_idx, ev_p_slot)) return false;
             } else {
                 if (slot_idx >= static_cast<size_t>(P_SLOTS)) {
                     if (cudaEventSynchronize(ev_p_slot[slot]) != cudaSuccess) return false;
@@ -959,6 +1325,7 @@ struct FlashTcState {
             if (cudaMemcpyAsync(d_p_i32 + off, h_p_slot[slot], words * sizeof(int32_t),
                                 cudaMemcpyHostToDevice, s_up) != cudaSuccess) return false;
             if (cudaEventRecord(ev_p_slot[slot], s_up) != cudaSuccess) return false;
+            if (feat_packer) feat_packer->poll_release(slot_idx, ev_p_slot);
             ++slot_idx;
 
             bool last = (end == N);
@@ -982,7 +1349,7 @@ struct FlashTcState {
             auto launch_prep = [&](auto w_tag) {
                 constexpr int DIM = decltype(w_tag)::value;
                 prepare_flash_pairs_kernel<DIM><<<count / 8, 256, 0, s_comp>>>(
-                    d_p_exp, d_q, data, N, D, spread, d_invalid, projected);
+                    d_p_i32, d_q, data, N, D, spread, d_invalid, projected);
                 if (end == data.prefix) {
                     cudaEventRecord(ev_prefix_ready, s_comp);
                     cudaStreamWaitEvent(s_dn, ev_prefix_ready, 0);
@@ -1007,24 +1374,39 @@ struct FlashTcState {
         auto run = [&](auto w_tag) {
             constexpr int DIM = decltype(w_tag)::value;
             if (data.prefix > 0) {
-                if (N == n_pad) square_pairs_kernel<DIM, false, false><<<n_pad / 128, 256, 0, s_comp>>>(data, N, n_pad, gap, d_invalid);
-                else square_pairs_kernel<DIM, true, false><<<n_pad / 128, 256, 0, s_comp>>>(data, N, n_pad, gap, d_invalid);
+                if constexpr (DIM <= 96) {
+                    if ((n_pad / 128) < V100_SMS && (n_pad / 128) >= 48 &&
+                        (data.prefix & 127) == 0 && data.prefix < n_pad &&
+                        std::getenv("LF_NO_BAL_P2") == nullptr) {
+                        const int n_rows = n_pad - data.prefix;
+                        const size_t sec_n = static_cast<size_t>(n_rows) * DIM;
+                        const int iblks = std::max((n_rows + 255) / 256,
+                                                   std::min(256, std::max(1, static_cast<int>((sec_n + 255) / 256))));
+                        init_bal_p2_kernel<<<iblks, 256, 0, s_comp>>>(data.extra_stats, data.secondary, data.prefix, n_pad, DIM);
+                        if (N == n_pad) square_pairs_bal_kernel<DIM, false><<<V100_SMS, 256, 0, s_comp>>>(data, N, n_pad, gap, d_invalid);
+                        else square_pairs_bal_kernel<DIM, true><<<V100_SMS, 256, 0, s_comp>>>(data, N, n_pad, gap, d_invalid);
+                        return;
+                    }
+                }
+                if (N == n_pad) square_pairs_kernel<DIM, false, false, false><<<n_pad / 128, 256, 0, s_comp>>>(data, N, n_pad, gap, d_invalid);
+                else square_pairs_kernel<DIM, true, false, false><<<n_pad / 128, 256, 0, s_comp>>>(data, N, n_pad, gap, d_invalid);
             } else if (n_pad > V100_SMS * 128 && DIM > 64) {
                 int tiles = n_pad / 32;
                 int all = tiles * (n_pad / 128);
                 data.tiles_per_block = (all + V100_SMS - 1) / V100_SMS;
                 int blocks = (all + data.tiles_per_block - 1) / data.tiles_per_block;
-                if (N == n_pad) stream_pairs_kernel<DIM, 8, false, true, true><<<blocks, 256, 0, s_comp>>>(data, N, n_pad, gap, d_invalid);
-                else stream_pairs_kernel<DIM, 8, true, true, true><<<blocks, 256, 0, s_comp>>>(data, N, n_pad, gap, d_invalid);
+                if (N == n_pad) stream_pairs_kernel<DIM, 8, false, true, true, false, false><<<blocks, 256, 0, s_comp>>>(data, N, n_pad, gap, d_invalid);
+                else stream_pairs_kernel<DIM, 8, true, true, true, false, false><<<blocks, 256, 0, s_comp>>>(data, N, n_pad, gap, d_invalid);
             } else {
                 auto go = [&](auto g_tag, auto p_tag) {
                     constexpr int G = decltype(g_tag)::value;
                     constexpr bool PF = decltype(p_tag)::value;
                     int blocks = n_pad / (G * 16);
-                    if (N == n_pad) stream_pairs_kernel<DIM, G, false, PF, false><<<blocks, 32 * G, 0, s_comp>>>(data, N, n_pad, gap, d_invalid);
-                    else stream_pairs_kernel<DIM, G, true, PF, false><<<blocks, 32 * G, 0, s_comp>>>(data, N, n_pad, gap, d_invalid);
+                    if (N == n_pad) stream_pairs_kernel<DIM, G, false, PF, false, false, false><<<blocks, 32 * G, 0, s_comp>>>(data, N, n_pad, gap, d_invalid);
+                    else stream_pairs_kernel<DIM, G, true, PF, false, false, false><<<blocks, 32 * G, 0, s_comp>>>(data, N, n_pad, gap, d_invalid);
                 };
                 if (n_pad > V100_SMS * 128 && n_pad <= V100_SMS * 192) go(std::integral_constant<int, 4>{}, std::false_type{});
+                else if (n_pad <= 2560 && DIM == 64) go(std::integral_constant<int, 2>{}, std::true_type{});
                 else if (DIM == 96 || n_pad <= V100_SMS * 64) go(std::integral_constant<int, 4>{}, std::true_type{});
                 else go(std::integral_constant<int, 8>{}, std::true_type{});
             }
@@ -1035,11 +1417,28 @@ struct FlashTcState {
     }
 
     void launch_refine(cudaStream_t s_comp, PairData& data, double* d_energy, int N, int D, int n_pad, int dim) {
+        const bool coop_dense = (std::getenv("LF_NO_COOP_DENSE") == nullptr) &&
+                                (dim == 128) && (N >= 6144) &&
+                                (data.dense_rows != nullptr);
+        PairData rdata = data;
+        if (!coop_dense) rdata.dense_rows = nullptr;
         auto go = [&](auto w_tag) {
             constexpr int DIM = decltype(w_tag)::value;
-            constexpr int G = (DIM == 96) ? 8 : 4;
-            flash_tc_refine_kernel<DIM, G><<<N, 32 * G, 0, s_comp>>>(
-                data.values, d_q, d_energy, data, n_pad, D, N, d_invalid);
+            if constexpr (DIM == 96) {
+                flash_tc_refine_kernel<DIM, 8, true><<<N, 256, 0, s_comp>>>(
+                    rdata.values, d_q, d_energy, rdata, n_pad, D, N, d_invalid);
+            } else {
+                flash_tc_refine_kernel<DIM, 4, true><<<N, 128, 0, s_comp>>>(
+                    rdata.values, d_q, d_energy, rdata, n_pad, D, N, d_invalid);
+            }
+            if constexpr (DIM == 128) {
+                if (coop_dense) {
+                    refine_dense_stage1_kernel<DIM><<<V100_SMS, 128, 0, s_comp>>>(
+                        rdata.values, d_q, rdata, D, N);
+                    refine_dense_stage2_kernel<DIM><<<DENSE_ROW_CAP, 128, 0, s_comp>>>(
+                        d_energy, rdata, D, d_invalid);
+                }
+            }
         };
         if (dim == 64) go(std::integral_constant<int, 64>{});
         else if (dim == 96) go(std::integral_constant<int, 96>{});

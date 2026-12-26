@@ -1,5 +1,5 @@
 """
-Optimized C++/CUDA (sm_70 V100) + OpenMP AVX2 implementation for Operation LegacyFlow (v12).
+Optimized C++/CUDA (sm_70 V100) + OpenMP AVX2 implementation for Operation LegacyFlow (v13).
 """
 
 import atexit
@@ -52,9 +52,15 @@ atexit.register(_lib.lf_shutdown)
 _POOL_LOCK = threading.Lock()
 _SOLVE_LOCK = threading.Lock()
 _FREE_BUFFERS = deque(maxlen=4)
+_CTYPE_CACHE = {}
 _MIN_PINNED_BYTES = 1 << 20    # 1 MiB
 _MAX_PINNED_BYTES = 256 << 20  # 256 MiB
 _DISABLE_PINNED = os.getenv("LF_NO_PINNED_OUT") == "1"
+
+
+def _recycle_raw(buf):
+    with _POOL_LOCK:
+        _FREE_BUFFERS.append(buf)
 
 
 def _alloc_out_grid(shape, n_grid):
@@ -80,20 +86,20 @@ def _alloc_out_grid(shape, n_grid):
             raw = (ctypes.c_ubyte * nbytes).from_address(ptr)
             finalize(raw, _lib.lf_free_pinned_output, ptr, nbytes)
 
-    def _recycle(buf):
-        with _POOL_LOCK:
-            _FREE_BUFFERS.append(buf)
-
-    owner = (ctypes.c_double * n_grid).from_buffer(raw)
-    finalize(owner, _recycle, raw)
+    ctype = _CTYPE_CACHE.get(n_grid)
+    if ctype is None:
+        ctype = ctypes.c_double * n_grid
+        _CTYPE_CACHE[n_grid] = ctype
+    owner = ctype.from_buffer(raw)
+    finalize(owner, _recycle_raw, raw)
     return np.ndarray(shape, dtype=np.float64, buffer=owner), 1
 
 
 def solve(P, M, grid, coords, steps, dt):
-    P_c = np.ascontiguousarray(P, dtype=np.float64)
-    M_c = np.ascontiguousarray(M, dtype=np.float64)
-    grid_c = np.ascontiguousarray(grid, dtype=np.float64)
-    coords_c = np.ascontiguousarray(coords, dtype=np.int64)
+    P_c = P if (isinstance(P, np.ndarray) and P.dtype == np.float64 and P.flags.c_contiguous) else np.ascontiguousarray(P, dtype=np.float64)
+    M_c = M if (isinstance(M, np.ndarray) and M.dtype == np.float64 and M.flags.c_contiguous) else np.ascontiguousarray(M, dtype=np.float64)
+    grid_c = grid if (isinstance(grid, np.ndarray) and grid.dtype == np.float64 and grid.flags.c_contiguous) else np.ascontiguousarray(grid, dtype=np.float64)
+    coords_c = coords if (isinstance(coords, np.ndarray) and coords.dtype == np.int64 and coords.flags.c_contiguous) else np.ascontiguousarray(coords, dtype=np.int64)
 
     N, D = P_c.shape
     H, W = grid_c.shape
@@ -106,18 +112,18 @@ def solve(P, M, grid, coords, steps, dt):
 
     with _SOLVE_LOCK:
         rc = _lib.lf_solve_ex(
-            P_c.ctypes.data,
-            M_c.ctypes.data,
-            grid_c.ctypes.data,
-            coords_c.ctypes.data,
+            P_c.__array_interface__["data"][0],
+            M_c.__array_interface__["data"][0],
+            grid_c.__array_interface__["data"][0],
+            coords_c.__array_interface__["data"][0],
             int(N),
             int(D),
             int(H),
             int(W),
             int(steps),
             float(dt),
-            out_grid.ctypes.data,
-            out_energy.ctypes.data,
+            out_grid.__array_interface__["data"][0],
+            out_energy.__array_interface__["data"][0],
             int(out_pinned),
         )
     if rc != 0:
