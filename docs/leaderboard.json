@@ -1,0 +1,295 @@
+{
+  "updated": "2026-12-24T13:03:55.011937+00:00",
+  "entries": [
+    {
+      "handle": "Benson-mk",
+      "sha": "3643fff7da638c633a0413d08d7ef7f49643c59e",
+      "pr": 10,
+      "ms": 11.693195,
+      "device": "GPU",
+      "stack": "CUDA sm_70",
+      "regimes": {
+        "attention": 3.09758,
+        "diffusion": 4.8763,
+        "hotspot": 3.764991
+      },
+      "history": [
+        {
+          "ms": 29.139075,
+          "sha": "a95fa64ba911d564144e7ec30ba8d79242a4af3f",
+          "at": "2026-12-22T13:52:19.303414+00:00"
+        },
+        {
+          "ms": 15.830818,
+          "sha": "b01d8b962c2b19db1111aa35ac742543672bea53",
+          "at": "2026-12-23T09:45:21.732952+00:00"
+        },
+        {
+          "ms": 13.024944000000001,
+          "sha": "6bcf2c9db16b3044592f2d075d6c9217da31b762",
+          "at": "2026-12-23T12:54:14.140850+00:00"
+        },
+        {
+          "ms": 11.693195,
+          "sha": "3643fff7da638c633a0413d08d7ef7f49643c59e",
+          "at": "2026-12-24T02:13:38.365603+00:00"
+        }
+      ]
+    },
+    {
+      "handle": "nooobkevin",
+      "sha": "8569e9fdf26b12c8c9f0af84ac36cb8d72bbe5c4",
+      "pr": 2,
+      "ms": 14.678818,
+      "device": "GPU",
+      "stack": "CUDA sm_70",
+      "regimes": {
+        "attention": 4.016344,
+        "diffusion": 6.06393,
+        "hotspot": 4.612701
+      },
+      "history": [
+        {
+          "ms": 560.696604,
+          "sha": "0b24702c0b91a2960516daaa1ba6a3671ff1d08f",
+          "at": "2026-12-17T08:36:30.350730+00:00"
+        },
+        {
+          "ms": 18.135274,
+          "sha": "522523f78bbb067875fe9d679ce1034fe00996ce",
+          "at": "2026-12-22T07:23:54.346791+00:00"
+        },
+        {
+          "ms": 14.678818,
+          "sha": "8569e9fdf26b12c8c9f0af84ac36cb8d72bbe5c4",
+          "at": "2026-12-22T14:06:53.959152+00:00"
+        }
+      ]
+    },
+    {
+      "handle": "wuallen57730",
+      "sha": "451674153a07002fad37c8624245e40853f7f882",
+      "pr": 4,
+      "ms": 34.328613,
+      "device": "GPU",
+      "stack": "CUDA sm_70",
+      "regimes": {
+        "attention": 9.15851,
+        "diffusion": 14.672982,
+        "hotspot": 10.548257
+      },
+      "history": [
+        {
+          "ms": 52.428944,
+          "sha": "b1fea24227aa86c56d3630ee51a322e6efae897a",
+          "at": "2026-12-21T01:42:31.116571+00:00"
+        },
+        {
+          "ms": 34.328613,
+          "sha": "451674153a07002fad37c8624245e40853f7f882",
+          "at": "2026-12-23T17:13:50.848441+00:00"
+        }
+      ]
+    },
+    {
+      "handle": "ngantszhang1008mc-create",
+      "sha": "d75abe2f4da108b831b3cc7479713a5e642bf6ec",
+      "pr": 8,
+      "ms": 55.134438,
+      "device": "GPU",
+      "stack": "CUDA sm_70",
+      "regimes": {
+        "attention": 17.935153,
+        "diffusion": 22.534425,
+        "hotspot": 14.800556
+      },
+      "history": [
+        {
+          "ms": 55.134438,
+          "sha": "d75abe2f4da108b831b3cc7479713a5e642bf6ec",
+          "at": "2026-12-22T09:16:08.430001+00:00"
+        }
+      ]
+    },
+    {
+      "handle": "huangjerry114514",
+      "sha": "2032922bd4906191a0b963d4936e9ae34997eff9",
+      "pr": 15,
+      "ms": 55.51936499999999,
+      "device": "GPU",
+      "stack": "CUDA sm_70",
+      "regimes": {
+        "attention": 18.199238,
+        "diffusion": 21.075324,
+        "hotspot": 16.359631
+      },
+      "history": [
+        {
+          "ms": 55.51936499999999,
+          "sha": "2032922bd4906191a0b963d4936e9ae34997eff9",
+          "at": "2026-12-24T13:03:11.229711+00:00"
+        }
+      ]
+    },
+    {
+      "handle": "Ob3cure",
+      "sha": "c7d7b9d34a9365af69e34c7c99cc4cae5c457fd4",
+      "pr": 13,
+      "ms": 118.71813700000001,
+      "device": "GPU",
+      "stack": "CUDA sm_70",
+      "regimes": {
+        "attention": 42.947384,
+        "diffusion": 38.09369,
+        "hotspot": 36.992479
+      },
+      "history": [
+        {
+          "ms": 118.71813700000001,
+          "sha": "c7d7b9d34a9365af69e34c7c99cc4cae5c457fd4",
+          "at": "2026-12-24T13:03:54.541393+00:00"
+        }
+      ]
+    },
+    {
+      "handle": "cuong123-tech",
+      "sha": "2da575ba4583afbc8a505dbc492600a4ea0611b4",
+      "pr": 12,
+      "ms": 516.0336130000001,
+      "device": "GPU",
+      "stack": "PyTorch CUDA",
+      "regimes": {
+        "attention": 19.929022,
+        "diffusion": 375.930297,
+        "hotspot": 120.307095
+      },
+      "history": [
+        {
+          "ms": 516.0336130000001,
+          "sha": "2da575ba4583afbc8a505dbc492600a4ea0611b4",
+          "at": "2026-12-23T09:54:14.923604+00:00"
+        }
+      ]
+    },
+    {
+      "handle": "VCRedRain",
+      "sha": "bbf640afe747db38e04d0d483c29107ca2f996f3",
+      "pr": 5,
+      "ms": 543.5123130000001,
+      "device": "GPU",
+      "stack": "PyTorch CUDA",
+      "regimes": {
+        "attention": 20.013791,
+        "diffusion": 395.85042,
+        "hotspot": 127.851045
+      },
+      "history": [
+        {
+          "ms": 543.5123130000001,
+          "sha": "bbf640afe747db38e04d0d483c29107ca2f996f3",
+          "at": "2026-12-22T08:41:27.256475+00:00"
+        }
+      ]
+    },
+    {
+      "handle": "honlamhuang-collab",
+      "sha": "1c6a74db4280b3e458a814d95a915f7548a9bac4",
+      "pr": 14,
+      "ms": 546.04204,
+      "device": "GPU",
+      "stack": "PyTorch CUDA",
+      "regimes": {
+        "attention": 20.692081,
+        "diffusion": 394.969843,
+        "hotspot": 129.38761
+      },
+      "history": [
+        {
+          "ms": 546.04204,
+          "sha": "1c6a74db4280b3e458a814d95a915f7548a9bac4",
+          "at": "2026-12-24T11:17:42.146515+00:00"
+        }
+      ]
+    },
+    {
+      "handle": "Englanddriver",
+      "sha": "5ee86b1c6a0922c8f36f72464df109d7f671cf6e",
+      "pr": 6,
+      "ms": 548.8000509999999,
+      "device": "GPU",
+      "stack": "PyTorch CUDA",
+      "regimes": {
+        "attention": 19.747755,
+        "diffusion": 396.238605,
+        "hotspot": 131.90731
+      },
+      "history": [
+        {
+          "ms": 548.8000509999999,
+          "sha": "5ee86b1c6a0922c8f36f72464df109d7f671cf6e",
+          "at": "2026-12-22T09:20:49.311557+00:00"
+        }
+      ]
+    },
+    {
+      "handle": "ruiruirui-1",
+      "sha": "588a53b53f40d7a5f348c1ae11c5d1d1c443544e",
+      "pr": 11,
+      "ms": 548.974859,
+      "device": "GPU",
+      "stack": "PyTorch CUDA",
+      "regimes": {
+        "attention": 24.545876,
+        "diffusion": 395.201486,
+        "hotspot": 127.789179
+      },
+      "history": [
+        {
+          "ms": 548.974859,
+          "sha": "588a53b53f40d7a5f348c1ae11c5d1d1c443544e",
+          "at": "2026-12-23T10:01:12.688346+00:00"
+        }
+      ]
+    },
+    {
+      "handle": "xia770310-a11y",
+      "sha": "ebe1f5204e79f1c5501f96209839d2148d909f54",
+      "pr": 9,
+      "ms": 3597.9964019999998,
+      "device": "GPU",
+      "stack": "CUDA sm_70",
+      "regimes": {
+        "attention": 1809.09587,
+        "diffusion": 35.991767,
+        "hotspot": 1522.151039
+      },
+      "history": [
+        {
+          "ms": 3597.9964019999998,
+          "sha": "ebe1f5204e79f1c5501f96209839d2148d909f54",
+          "at": "2026-12-22T09:15:26.356354+00:00"
+        }
+      ]
+    },
+    {
+      "handle": "arata-katagiri",
+      "sha": "ceddd48e57bb6a29ab39eaa8f92978f5e0a9d2e2",
+      "pr": 7,
+      "ms": 53719.022055,
+      "device": "CPU",
+      "stack": "NumPy",
+      "regimes": {
+        "attention": 2078.695846,
+        "diffusion": 40164.798098,
+        "hotspot": 11475.528111
+      },
+      "history": [
+        {
+          "ms": 53719.022055,
+          "sha": "ceddd48e57bb6a29ab39eaa8f92978f5e0a9d2e2",
+          "at": "2026-12-22T09:20:12.508221+00:00"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Operation LegacyFlow · HKUST ASC27 Benchmarks</title>
+  <meta name="description" content="HKUST ASC27 performance leaderboard: optimize pairwise attention, scatter-add, and a periodic 5-point stencil in FP64 on one Tesla V100 PCIe.">
+  <meta property="og:title" content="Operation LegacyFlow · HKUST ASC27 Benchmarks">
+  <meta property="og:description" content="How fast can one V100 run LegacyFlow? Community benchmark leaderboard for HKUST ASC27.">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231c1b19'/%3E%3Ctext x='32' y='41' text-anchor='middle' font-family='Georgia,serif' font-size='26' font-weight='500' fill='%23f8f7f4'%3EA27%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap top__inner">
+      <a class="logo" href="#overview">hkust-asc <span>benchmarks</span></a>
+      <nav class="tabs" aria-label="Sections">
+        <a class="tab" href="#overview" aria-current="page" data-nav="overview">Overview</a>
+        <a class="tab" href="#leaderboard" data-nav="leaderboard">Leaderboard</a>
+        <a class="tab" href="#workload" data-nav="workload">Workload</a>
+        <a class="tab" href="#schedule" data-nav="schedule">Schedule</a>
+      </nav>
+      <div class="top__actions">
+        <a class="btn-line hide-xs" href="https://asc.nooobkevin.fyi/" target="_blank" rel="noopener noreferrer">Cluster access ↗</a>
+        <a class="btn-line hide-xs" href="https://github.com/hkust-asc/ws26-02-perf-challenge#submit-a-pull-request" target="_blank" rel="noopener noreferrer">Submit PR ↗</a>
+        <a class="btn-dark" href="https://github.com/hkust-asc/ws26-02-perf-challenge/blob/main/README.md" target="_blank" rel="noopener noreferrer">
+          <span class="long">Start here ↗</span>
+          <span class="short">README ↗</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <div class="wrap">
+      <section class="hero" id="overview" aria-labelledby="hero-title">
+        <div class="hero__left">
+          <div class="eyebrow">HKUST ASC27 · WS26-02</div>
+          <h1 class="display" id="hero-title">How fast can one V100 run LegacyFlow?</h1>
+          <p class="hero__lede">
+            Speed up a particle simulation on one Tesla V100 PCIe.
+            Both outputs must match the FP64 reference within tolerance.
+          </p>
+          <div class="stats" aria-label="Live benchmark summary">
+            <div class="stat">
+              <i class="dot" id="live-dot" aria-hidden="true"></i>
+              <b id="stat-entries">0</b>
+              <span id="stat-entries-label">qualified entries</span>
+            </div>
+            <div class="stat">
+              <b id="stat-best">87.62 ms</b>
+              <span id="stat-best-label">fastest reference</span>
+            </div>
+            <div class="stat">
+              <b id="stat-speedup">506×</b>
+              <span id="stat-speedup-label">vs NumPy</span>
+            </div>
+            <div class="stat">
+              <b id="stat-countdown">—</b>
+              <span id="stat-countdown-label">to Dec 27 cutoff</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero__right">
+          <div class="eyebrow hero__right-head">
+            <span id="leaders-eyebrow">Reference runs</span>
+            <a href="#leaderboard" class="eyebrow-link">Full board ↓</a>
+          </div>
+          <div class="news" id="hero-leaders" aria-live="polite">
+            <!-- Populated by app.js -->
+          </div>
+        </div>
+      </section>
+
+      <section class="promo" aria-label="Challenge quickstart">
+        <div class="promo__text">
+          <div class="eyebrow">Start here</div>
+          <p class="promo__title">Run your first demo on a <span class="promo__accent">Tesla V100</span></p>
+          <div class="promo__btns">
+            <a class="promo__cta" href="https://github.com/hkust-asc/ws26-02-perf-challenge/blob/main/README.md" target="_blank" rel="noopener noreferrer">Read the README →</a>
+            <a class="promo__ghost" href="https://asc.nooobkevin.fyi/" target="_blank" rel="noopener noreferrer">Apply for cluster access ↗</a>
+            <a class="promo__ghost" href="https://github.com/hkust-asc/ws26-02-perf-challenge/blob/main/README.zh.md" target="_blank" rel="noopener noreferrer">繁體中文 ↗</a>
+          </div>
+        </div>
+
+        <div class="promo__term">
+          <div class="promo__term-bar">
+            <div class="term-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+            <div class="term-tabs" role="tablist" aria-label="Quickstart commands">
+              <button type="button" role="tab" class="term-tab" data-term="demo" aria-selected="true">Demo</button>
+              <button type="button" role="tab" class="term-tab" data-term="batch" aria-selected="false">Batch</button>
+              <button type="button" role="tab" class="term-tab" data-term="submit" aria-selected="false">Submit</button>
+              <button type="button" role="tab" class="term-tab" data-term="hack" aria-selected="false">Hack</button>
+            </div>
+            <button type="button" class="term-copy" id="term-copy" aria-label="Copy commands">Copy</button>
+          </div>
+          <div class="promo__term-body" id="term-body" role="tabpanel"></div>
+        </div>
+      </section>
+    </div>
+
+    <section class="board-shell" id="leaderboard" aria-labelledby="board-title">
+      <div class="wrap board">
+        <aside class="side" aria-label="Leaderboard controls">
+          <div class="side__group">
+            <h4>View</h4>
+            <div class="seg" role="group" aria-label="Display mode">
+              <button type="button" class="seg__btn" data-view="table" aria-pressed="true">Table</button>
+              <button type="button" class="seg__btn" data-view="bars" aria-pressed="false">Bars</button>
+            </div>
+          </div>
+
+          <div class="side__group">
+            <h4>Device</h4>
+            <div class="seg seg--3" role="group" aria-label="Filter by device">
+              <button type="button" class="seg__btn" data-device="all" aria-pressed="true">All</button>
+              <button type="button" class="seg__btn" data-device="GPU" aria-pressed="false">GPU</button>
+              <button type="button" class="seg__btn" data-device="CPU" aria-pressed="false">CPU</button>
+            </div>
+          </div>
+
+          <div class="side__group">
+            <h4>Bar scale</h4>
+            <div class="seg" role="group" aria-label="Bar scale">
+              <button type="button" class="seg__btn" data-scale="log" aria-pressed="true">Log</button>
+              <button type="button" class="seg__btn" data-scale="linear" aria-pressed="false">Linear</button>
+            </div>
+          </div>
+
+          <div class="side__group">
+            <h4>Filter</h4>
+            <div class="side__inputs">
+              <input type="search" id="handle-filter" class="field" placeholder="Search @handle" autocomplete="off" spellcheck="false" aria-label="Search by GitHub handle">
+              <select id="stack-filter" class="field" aria-label="Filter by stack">
+                <option value="all">All stacks</option>
+              </select>
+              <label class="toggle">
+                <input type="checkbox" id="show-baselines" checked>
+                <span>Show REF baselines</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="side__group side__links">
+            <h4>Challenge</h4>
+            <a href="https://github.com/hkust-asc/ws26-02-perf-challenge/blob/main/README.md" target="_blank" rel="noopener noreferrer">Challenge README ↗</a>
+            <a href="https://asc.nooobkevin.fyi/" target="_blank" rel="noopener noreferrer">Apply for cluster access ↗</a>
+            <a href="https://github.com/hkust-asc/ws26-02-perf-challenge#submit-a-pull-request" target="_blank" rel="noopener noreferrer">How to submit ↗</a>
+            <a href="https://github.com/hkust-asc/ws26-02-perf-challenge/blob/main/spec.py" target="_blank" rel="noopener noreferrer">Contract (spec.py) ↗</a>
+            <a href="https://github.com/hkust-asc/ws26-02-perf-challenge#counterexample-check---verify-hack" target="_blank" rel="noopener noreferrer">Counterexamples ↗</a>
+          </div>
+        </aside>
+
+        <div class="main">
+          <div class="head">
+            <h2 class="h1" id="board-title">Operation LegacyFlow</h2>
+            <span class="chip" id="board-chip">Leaderboard</span>
+          </div>
+
+          <div class="metaline" aria-label="Benchmark specification">
+            <span>
+              <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/></svg>
+              1× V100 PCIe 32 GB (150 W) · 4 vCPU · 8 GB RAM
+            </span>
+            <span>
+              <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M9 12l2 2 4-4"/><circle cx="12" cy="12" r="9"/></svg>
+              FP64 · rtol 1e-5 · atol 1e-6
+            </span>
+            <span>
+              <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>
+              Median of 3 trial totals · 3 workloads each
+            </span>
+            <span id="updated-meta">
+              <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+              <span id="updated-status">Loading…</span>
+            </span>
+          </div>
+
+          <div class="board-status" id="board-status-bar">
+            <span class="mono" id="ledger-status">Loading…</span>
+            <button type="button" class="link-btn" id="reset-filters" hidden>Reset filters</button>
+          </div>
+
+          <div id="ledger-error" class="notice notice--err" hidden role="alert">
+            Could not load <code>leaderboard.json</code>. Reference baselines remain visible below.
+          </div>
+
+          <div id="table-view" class="tbl-wrap">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th class="rk">Rank</th>
+                  <th>Submission</th>
+                  <th class="num">Median ↓</th>
+                  <th class="num">vs NumPy</th>
+                  <th class="history-cell">History</th>
+                  <th class="hide-sm">Device</th>
+                  <th class="num hide-sm">PR</th>
+                  <th class="num hide-sm">Commit</th>
+                </tr>
+              </thead>
+              <tbody id="leaderboard-body"></tbody>
+            </table>
+          </div>
+
+          <div id="bars-view" class="card" hidden>
+            <div class="card__head">
+              <h3 class="h2">Throughput ranking</h3>
+              <span class="chip" id="bars-scale-chip">Log scale · higher bar = faster</span>
+            </div>
+            <div class="tbars" id="bars-list"></div>
+          </div>
+
+          <div id="empty-filter" class="empty-box" hidden>
+            <span>No matching submissions.</span>
+            <button type="button" class="btn-line" id="clear-nomatch">Clear filters</button>
+          </div>
+
+          <div class="track-cards" id="track-cards" aria-label="Track overview" hidden>
+            <section class="card track-card">
+              <div class="card__head">
+                <h3 class="h2">GPU Track</h3>
+                <span class="chip">1× V100 PCIe</span>
+              </div>
+              <div class="tbars" id="gpu-track-bars"></div>
+              <div class="card__foot">
+                <span id="gpu-track-count"></span>
+                <button type="button" class="foot-link" data-jump-device="GPU">Filter GPU →</button>
+              </div>
+            </section>
+
+            <section class="card track-card">
+              <div class="card__head">
+                <h3 class="h2">CPU Track</h3>
+                <span class="chip">4 vCPU · 8 GB</span>
+              </div>
+              <div class="tbars" id="cpu-track-bars"></div>
+              <div class="card__foot">
+                <span id="cpu-track-count"></span>
+                <button type="button" class="foot-link" data-jump-device="CPU">Filter CPU →</button>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="workload" aria-labelledby="workload-title">
+      <div class="wrap">
+        <div class="section__head">
+          <div>
+            <div class="eyebrow">Interactive kernel spec</div>
+            <h2 class="h1" id="workload-title">Three kernels, one periodic field</h2>
+          </div>
+          <div class="rule-chips" aria-label="Key rules">
+            <span class="chip">AI tools allowed</span>
+            <span class="chip">CUDA sm_70 / C++ / Python</span>
+            <span class="chip">Zero downloads</span>
+            <span class="chip">Individual PR</span>
+          </div>
+        </div>
+
+        <div class="viz-card">
+          <div class="viz-stages" role="tablist" aria-label="Workload stages">
+            <button type="button" role="tab" class="stage-btn" data-stage="attention" aria-selected="true">
+              <div class="stage-btn__top">
+                <span class="stage-num">01</span>
+                <span class="stage-name">Metric Attention</span>
+                <span class="chip">GEMM / O(N²D)</span>
+              </div>
+              <code class="stage-eq">S = P·M·Pᵀ/√D → A = softmax(S) → E = ‖A·P‖²</code>
+            </button>
+
+            <button type="button" role="tab" class="stage-btn" data-stage="scatter" aria-selected="false">
+              <div class="stage-btn__top">
+                <span class="stage-num">02</span>
+                <span class="stage-name">Scatter-Add</span>
+                <span class="chip chip--warn">Duplicate coords</span>
+              </div>
+              <code class="stage-eq">grid[rᵢ, cᵢ] += Eᵢ  ∀ i ∈ [0, N)</code>
+            </button>
+
+            <button type="button" role="tab" class="stage-btn" data-stage="stencil" aria-selected="false">
+              <div class="stage-btn__top">
+                <span class="stage-num">03</span>
+                <span class="stage-name">5-Point Stencil</span>
+                <span class="chip">Periodic BW</span>
+              </div>
+              <code class="stage-eq">u⁺ = u + dt·(0.2·Δ₅u − 0.1·tanh u + 0.05·sin u)</code>
+            </button>
+          </div>
+
+          <div class="viz-body">
+            <div class="viz-stage-wrap">
+              <canvas id="workload-canvas" width="640" height="440" aria-label="Interactive LegacyFlow simulation canvas"></canvas>
+              <div class="viz-hud" id="viz-hud"></div>
+            </div>
+
+            <div class="viz-controls">
+              <div class="viz-panel" id="viz-panel-attention">
+                <div class="eyebrow">Inspect particle</div>
+                <div class="viz-kpi-row">
+                  <div class="mini-kpi"><span>Particle</span><b id="attn-pid">#0</b></div>
+                  <div class="mini-kpi"><span>Max A[i,j]</span><b id="attn-max">0.00</b></div>
+                  <div class="mini-kpi"><span>Energy[i]</span><b id="attn-energy">0.00</b></div>
+                </div>
+                <div class="eyebrow" style="margin-top:16px">Top softmax weights</div>
+                <div class="mini-bars" id="attn-bars"></div>
+                <p class="viz-hint">Hover or click any particle on the canvas.</p>
+              </div>
+
+              <div class="viz-panel" id="viz-panel-scatter" hidden>
+                <div class="eyebrow">Collision pattern</div>
+                <div class="seg" style="margin-top:8px" role="group" aria-label="Scatter distribution">
+                  <button type="button" class="seg__btn" data-scatter="hotspot" aria-pressed="true">Hotspot</button>
+                  <button type="button" class="seg__btn" data-scatter="uniform" aria-pressed="false">Uniform</button>
+                </div>
+                <div class="viz-kpi-row" style="margin-top:14px">
+                  <div class="mini-kpi"><span>Particles</span><b id="scat-n">24</b></div>
+                  <div class="mini-kpi"><span>Max stack</span><b id="scat-max">×1</b></div>
+                  <div class="mini-kpi"><span>Collisions</span><b id="scat-col">0</b></div>
+                </div>
+                <div class="eyebrow" style="margin-top:16px">Selected cell</div>
+                <div class="cell-readout mono" id="scat-readout">Hover a glowing cell</div>
+                <p class="viz-hint">Orange rings mark cells hit by multiple particles—naive parallel writes drop updates.</p>
+              </div>
+
+              <div class="viz-panel" id="viz-panel-stencil" hidden>
+                <div class="eyebrow">Reaction-diffusion step</div>
+                <div class="stencil-bar">
+                  <button type="button" class="btn-dark btn-sm" id="stencil-play">Play</button>
+                  <button type="button" class="btn-line btn-sm" id="stencil-step">Step +1</button>
+                  <button type="button" class="btn-line btn-sm" id="stencil-reset">Reset</button>
+                </div>
+                <label class="slider-row">
+                  <span class="mono">t = <b id="stencil-t">0</b> / 20</span>
+                  <input type="range" id="stencil-range" min="0" max="20" value="0">
+                </label>
+                <div class="viz-kpi-row" style="margin-top:12px">
+                  <div class="mini-kpi"><span>Cell (r,c)</span><b id="sten-rc">(0, 5)</b></div>
+                  <div class="mini-kpi"><span>Laplacian</span><b id="sten-lap">0.00</b></div>
+                  <div class="mini-kpi"><span>Wrap</span><b id="sten-wrap">Edge</b></div>
+                </div>
+                <p class="viz-hint">Hover an edge cell to see the 5-point stencil wrap around the periodic boundary.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section--tight" id="schedule" aria-labelledby="schedule-title">
+      <div class="wrap">
+        <div class="section__head section__head--sm">
+          <div>
+            <div class="eyebrow">Hong Kong Time (UTC+8)</div>
+            <h2 class="h2" id="schedule-title">Schedule</h2>
+          </div>
+          <span class="mono muted" id="hkt-now"></span>
+        </div>
+
+        <ol class="rail" id="schedule-rail">
+          <li class="rail__item" data-start="2026-12-16" data-end="2026-12-19">
+            <span class="rail__dot"></span>
+            <span class="rail__date">By Dec 19</span>
+            <strong>Setup &amp; Demo</strong>
+            <span class="rail__sub">SSH key + demo PASS</span>
+          </li>
+          <li class="rail__item" data-start="2026-12-20" data-end="2026-12-26">
+            <span class="rail__dot"></span>
+            <span class="rail__date">Dec 20–26</span>
+            <strong>Open PRs</strong>
+            <span class="rail__sub">Individual submission</span>
+          </li>
+          <li class="rail__item rail__item--cutoff" data-start="2026-12-27" data-end="2026-12-27">
+            <span class="rail__dot"></span>
+            <span class="rail__date">Dec 27 · 00:00</span>
+            <strong>Cutoff</strong>
+            <span class="rail__sub">Initial PR deadline</span>
+          </li>
+          <li class="rail__item" data-start="2026-12-27" data-end="2026-12-28">
+            <span class="rail__dot"></span>
+            <span class="rail__date">Dec 27–28</span>
+            <strong>Counterexamples</strong>
+            <span class="rail__sub">Challenge + patch</span>
+          </li>
+          <li class="rail__item" data-start="2026-12-29" data-end="2027-01-03">
+            <span class="rail__dot"></span>
+            <span class="rail__date">Dec 29–Jan 3</span>
+            <strong>Team Matching</strong>
+            <span class="rail__sub">Leaderboard draft</span>
+          </li>
+          <li class="rail__item" data-start="2027-01-04" data-end="2027-01-10">
+            <span class="rail__dot"></span>
+            <span class="rail__date">Jan 10, 2027</span>
+            <strong>ASC27 Reg</strong>
+            <span class="rail__sub">Official deadline</span>
+          </li>
+        </ol>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap footer__inner">
+      <span>Every genuine submission qualifies for team matching, even without a ranked time.</span>
+      <span class="footer__links">
+        <a href="https://github.com/hkust-asc/ws26-02-perf-challenge" target="_blank" rel="noopener noreferrer">GitHub</a> ·
+        <a href="https://github.com/hkust-asc/ws26-02-perf-challenge/blob/main/README.md" target="_blank" rel="noopener noreferrer">README</a> ·
+        <a href="https://github.com/hkust-asc/ws26-02-perf-challenge/blob/main/README.zh.md" target="_blank" rel="noopener noreferrer">中文</a> ·
+        <a href="https://asc.nooobkevin.fyi/" target="_blank" rel="noopener noreferrer">Cluster access</a> ·
+        <a href="https://www.asc-events.net/StudentChallenge/ASC27/Register.php" target="_blank" rel="noopener noreferrer">ASC27</a>
+      </span>
+    </div>
+  </footer>
+
+  <dialog class="modal" id="entry-modal" aria-labelledby="modal-title">
+    <form method="dialog" class="modal__close-form">
+      <button class="modal__close" aria-label="Close">×</button>
+    </form>
+    <div id="modal-content"></div>
+  </dialog>
+
+  <noscript>
+    <div class="wrap"><p class="notice notice--err">Enable JavaScript to load <code>leaderboard.json</code> and interact with the workload visualizer.</p></div>
+  </noscript>
+</body>
+</html>

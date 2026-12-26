@@ -1,0 +1,8 @@
+hidden/
+.venv/
+__pycache__/
+*.pyc
+*.so
+*.o
+slurm-*.out
+example_hack.npz
