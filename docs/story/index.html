@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Operation LegacyFlow — Why a 112-TFLOPS GPU Waits</title>
-  <meta name="description" content="Follow a 44-second simulation down to 10.78 milliseconds (4,109×). Watch the deep dives, quick cuts and finale preview, or explore three interactive labs.">
+  <meta name="description" content="Follow a 44-second simulation down to 10.78 milliseconds. Watch the deep dives, compare 34 public profiles in Radar 2.0 and test a numerical counterexample.">
   <link rel="icon" href="data:,">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -28,8 +28,9 @@
       <nav class="jump" aria-label="Jump to an act">
         <a href="#silicon">I. Silicon</a>
         <a href="#harness">II. Harness</a>
-        <a href="#humans">III. Humans</a>
-        <a href="#playbook">IV. ASC Playbook</a>
+        <a href="#radar">III. Radar 2.0</a>
+        <a href="#hacking">IV. Hacking</a>
+        <a href="#playbook">V. Playbook</a>
       </nav>
       <details id="links">
         <summary>Links</summary>
@@ -52,10 +53,10 @@
           <button data-edition="quick" aria-pressed="false">Quick Cut</button>
         </div>
         <a href="#ep1" aria-label="Watch from episode 1"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="none" stroke="currentColor"/><path d="M6 4.5L12 8L6 11.5Z" fill="currentColor"/></svg><output id="total">30:16</output></a>
-        <a href="#pipeline"><i>or</i> Skim in 4 min <span aria-hidden="true">↓</span></a>
+        <a href="#walls"><i>or</i> Explore labs <span aria-hidden="true">↓</span></a>
       </div>
       <h1>Why a 112-TFLOPS GPU Waits —<br> <em>and What Happens When You<br> Hand It to an Agent</em></h1>
-      <p>33 cluster accounts shared four V100s and cut one simulation from <strong>44.3 s → 550 ms → 10.78 ms (4,109×).</strong> Across 28 qualified solvers, our own run used 1.88 billion tokens — yet one prompt could set the whole search in motion.</p>
+      <p>33 cluster accounts shared four V100s and cut one simulation from <strong>44.3 s → 559 ms → 10.78 ms (4,109×).</strong> Our own run used 1.88 billion tokens. A single prompt could set the whole search in motion.</p>
       <div class="films">
         <a href="#ep1">
           <span class="still"><img src="media/ep1_full_poster.jpg" alt=""><time>14:05</time></span>
@@ -85,6 +86,9 @@
         </video>
       </div>
       <div class="copy" id="pipeline">
+        <div class="onramp">
+          <strong>New to HPC?</strong> Think of this as speeding up one PyTorch function. A <em>solver</em> is a replacement implementation, and a <em>pull request (PR)</em> is one submission. A <em>harness</em> compiles it, times it on a V100, and checks both outputs against a double-precision reference. You don’t need CUDA to start — follow the simulator below to see how two ideas take 44.3 s down below 100 ms.
+        </div>
         <h3>Follow one particle</h3>
         <p>About 70 lines of Python put three common workloads in each other’s way. A particle compares itself with every other particle, pours energy into a cell, then sets off a ripple across the grid.</p>
         <div class="equations">
@@ -141,7 +145,7 @@ energy = norm(total / mass)²</code></pre>
         </div>
       </div>
       <div class="lab" id="walls">
-        <small>Interactive lab &nbsp; / &nbsp; I</small>
+        <small>Interactive lab &nbsp; / &nbsp; I-A</small>
         <h3>The Four-Wall Bottleneck Simulator</h3>
         <p>Try the 24-bit codec on Diffusion. Then switch to Hotspot and see which bar finishes last.</p>
         <div class="choices" id="regimes" role="group" aria-label="Workload"></div>
@@ -163,6 +167,23 @@ energy = norm(total / mass)²</code></pre>
           <p>With overlap, time = packing + max(attention, upload) + scatter and stencil + download. The codec shrinks the grid from four bytes per cell to three.</p>
         </details>
       </div>
+      <div class="lab" id="probe">
+        <small>Interactive lab &nbsp; / &nbsp; I-B</small>
+        <h3>The pole-canceled tanh(u) probe</h3>
+        <p>At π/2 the Taylor series reaches its convergence radius. The v155 solver cancels the nearest poles with a denominator of u² + (π/2)² and evaluates the numerator with four fused multiply-adds.</p>
+        <div class="probe-grid">
+          <div>
+            <svg id="curves" viewBox="0 0 400 190" role="img" aria-label="The v155 approximation follows the exact reaction while fifth-degree Taylor falls away beyond π/2"></svg>
+            <label class="slider">u <input id="probe-u" type="range" min="0" max="2.20" step="0.01" value="1.60"><output id="probe-value" for="probe-u"></output></label>
+          </div>
+          <dl class="readings" aria-live="polite">
+            <div><dt>Exact r(u)</dt><dd id="exact"></dd></div>
+            <div><dt>v155 rational error</dt><dd id="rational-error"></dd></div>
+            <div><dt>Taylor error · degree 5</dt><dd id="taylor-error"></dd></div>
+          </dl>
+        </div>
+        <div class="insight" id="probe-note"></div>
+      </div>
       <div class="field-notes">
         <h3>Three traps where intuition lied</h3>
         <div class="traps concepts">
@@ -182,6 +203,11 @@ energy = norm(total / mass)²</code></pre>
             <strong>+0.525 ms</strong>
           </div>
         </div>
+      </div>
+      <div class="field-notes" id="evolution">
+        <h3>Nine stops from Python to the podium</h3>
+        <div id="milestones" role="group" aria-label="Inspect a runtime milestone"></div>
+        <p id="breakthrough" aria-live="polite"></p>
       </div>
     </section>
 
@@ -204,7 +230,7 @@ energy = norm(total / mass)²</code></pre>
         <p>The 28 passing entries fall into four groups. Look for the CPU and hybrid runs, the PyTorch shelf near 550 ms, the CUDA cluster around 26–119 ms, and six frontier solvers below 17 ms — five of them with 0 to 8 lines of shell history.</p>
       </div>
       <div class="lab" id="cohort">
-        <small>Interactive lab &nbsp; / &nbsp; II</small>
+        <small>Interactive lab &nbsp; / &nbsp; II-A</small>
         <h3>The .bash_history Inverse Law Explorer</h3>
         <p>Select a dot or choose a handle. Larger dots mean more SSH sessions. Each step down cuts runtime tenfold.</p>
         <div class="choices" id="tiers" role="group" aria-label="Cohort filter"></div>
@@ -220,6 +246,16 @@ energy = norm(total / mass)²</code></pre>
           </div>
         </div>
         <div class="insight">Now find <b>nooobkevin</b>. Our demo run left 186 lines and finished fourth at 14.68 ms — the lone outlier in the top nine, showing how much remote agent work never hits interactive history.</div>
+      </div>
+      <div class="lab" id="pulse">
+        <small>Interactive lab &nbsp; / &nbsp; II-B</small>
+        <h3>The 173-hour cluster pulse</h3>
+        <div id="outcomes"></div>
+        <svg id="hours" role="img" aria-label="Hourly Slurm jobs in Hong Kong time, with the last day highlighted"></svg>
+        <div class="lab-label" id="hour-summary"></div>
+        <h4>Five harness archetypes</h4>
+        <div class="choices pills" id="archetypes" role="group" aria-label="Harness archetype"></div>
+        <div id="pattern" aria-live="polite"></div>
       </div>
       <div class="field-notes">
         <h3>Inside 1.88B tokens: the five-model relay</h3>
@@ -261,9 +297,49 @@ while budget_left():
       </div>
     </section>
 
-    <section id="humans">
+    <section id="radar">
       <div class="intro">
-        <small>Act III &nbsp; / &nbsp; The human question</small>
+        <small>Act III &nbsp; / &nbsp; Radar 2.0</small>
+        <h2>What a perfect five missed</h2>
+        <p id="radar-intro"></p>
+      </div>
+      <div class="lab" id="explorer">
+        <div class="radar-toolbar">
+          <div class="choices pills" id="presets" role="group" aria-label="Radar presets"></div>
+          <div class="choices pills" id="radar-mode" role="group" aria-label="Compare rubrics"></div>
+        </div>
+        <div id="chips" role="group" aria-label="Focus or remove a participant"></div>
+        <div id="radar-display">
+          <div id="old-chart" hidden>
+            <svg viewBox="0 0 420 380" role="group" aria-label="Old five-axis comparison"></svg>
+            <p id="old-note"></p>
+          </div>
+          <div id="new-chart">
+            <svg viewBox="0 0 420 380" role="group" aria-label="Radar 2.0 eight-axis comparison"></svg>
+            <p id="axis-description" aria-live="polite"></p>
+          </div>
+          <div id="evidence" aria-live="polite">
+            <h4 id="focus-handle"></h4>
+            <div id="focus-result"></div>
+            <div id="scores" role="group" aria-label="Inspect evidence by score"></div>
+            <p id="evidence-note"></p>
+          </div>
+        </div>
+        <details open id="roster">
+          <summary>Public roster <span id="roster-count"></span></summary>
+          <p>Radar shows each participant’s latest result. The shell-history study includes earlier passing runs. Select up to four handles. A fifth replaces the oldest selection.</p>
+          <div class="radar-toolbar">
+            <div class="choices pills" id="filters" role="group" aria-label="Filter participants"></div>
+            <input type="search" placeholder="Search handles" aria-label="Search handles" id="search">
+          </div>
+          <div id="participants"></div>
+        </details>
+      </div>
+    </section>
+
+    <section id="hacking">
+      <div class="intro" id="humans">
+        <small>Act IV &nbsp; / &nbsp; Hacking &amp; the human question</small>
         <h2>When One Prompt Beats the Playbook</h2>
         <p>Suppose “megacook: make it 100x faster” inside a verified harness beats pages of coaching. What would you spend the next hour doing?</p>
       </div>
@@ -273,18 +349,34 @@ while budget_left():
           <track kind="subtitles" srclang="en" label="English" src="media/ep3.vtt" default>
         </video>
       </div>
+      <div class="field-notes" id="launch">
+        <video id="hacking_short" class="poster" controls playsinline preload="metadata" poster="media/hacking_short_poster.jpg" src="media/hacking_short.mp4" aria-label="Hacking Phase in 48 seconds"></video>
+        <div>
+          <small>Dec 27–28, 2026 &nbsp; / &nbsp; HKT</small>
+          <h3>Hacking Phase kickoff</h3>
+          <p>Find a legal input where a submitted solver disagrees with the FP64 reference. Save it as <code>hack.npz</code> and replace <code>&lt;handle&gt;</code> with the target’s GitHub login.</p>
+          <div class="command">
+            <code id="verify"></code>
+            <button data-copy="verify">Copy command</button>
+          </div>
+          <p><b>Exit 0</b> confirms a failure. Exit 1 means the solver passed. Exit 2 means the input violates <code>HACK_BOUNDS</code>.</p>
+          <p>Before <b>Dec 29, 00:00 HKT</b>, email <a href="mailto:hkustascteam@gmail.com">hkustascteam@gmail.com</a> with the following items.</p>
+          <ul><li>The verified .npz</li><li>Target PR number</li><li>Why it fails</li></ul>
+          <p>Authors can patch confirmed failures until the same deadline. Finders receive separate credit.</p>
+        </div>
+      </div>
       <div class="copy">
-        <h3>The 9,900-line readability cliff</h3>
-        <p>One passing PyTorch solution fit in 76 lines. The #1 entry (<b>wylited</b>, 10.78 ms) took 9,905 lines and #2 (<b>Benson-mk</b>, 11.69 ms) took 4,003. How do you review that much CUDA and PTX between experiments?</p>
+        <h3>The 11,400-line readability cliff</h3>
+        <p>One passing PyTorch solution fit in 76 lines. The #1 entry (<b>wylited</b>, 10.78 ms) reached 11,403 lines and #2 (<b>Benson-mk</b>, 11.69 ms) took 4,003. How do you review that much CUDA and PTX between experiments?</p>
         <h3>Three jobs that stay human</h3>
         <ol class="rules">
           <li><h4>Own the spec and the adversary</h4>The spec becomes your source code. Write down what must hold for every legal input. Give a second agent the job of synthesizing a counterexample.</li>
-          <li><h4>Verify the verifier and map the silicon</h4>A switch from ×4 to ×16 can mimic a breakthrough. Our grader’s <code>\brequests\b</code> regex mistook a C++ comment for a network import and capped two scores. Inspect the match and the machine.</li>
+          <li><h4>Verify the verifier and map the silicon</h4>A switch from ×4 to ×16 can mimic a breakthrough. Our grader’s <code>\brequests\b</code> regex mistook C++ comments for network imports and capped three scores. Inspect the match and the machine.</li>
           <li><h4>Build a three-layer trust stack</h4>Compare tiny inputs to an exact reference. Fuzz boundaries such as <code>N == D</code> and duplicate coordinates. Then use a roofline check. Could the hardware even move the required bytes in the reported time?</li>
         </ol>
       </div>
       <div class="lab" id="bounds">
-        <small>Interactive lab &nbsp; / &nbsp; III</small>
+        <small>Interactive lab &nbsp; / &nbsp; IV-A</small>
         <h3>The HACK_BOUNDS Shield &amp; Spec Explorer</h3>
         <p>Which cases can actually reach a shortcut? Pick an input region and follow it through the submitted code.</p>
         <div class="choices" id="modes" role="group" aria-label="Input region"></div>
@@ -304,11 +396,28 @@ while budget_left():
           <div id="case" aria-live="polite"></div>
         </div>
       </div>
+      <div class="lab" id="microscope">
+        <h3>Forensic microscope</h3>
+        <div class="choices pills" id="samples" role="group" aria-label="Forensic example"></div>
+        <pre><code id="snippet"></code></pre>
+        <p id="finding" aria-live="polite"></p>
+      </div>
+      <div class="field-notes" id="prompt-kit">
+        <h3>Counterexample synthesis prompt kit</h3>
+        <p>“Counterexample synthesis” tells the model you’re testing numerical correctness within the contest bounds. That context helps prevent false safety refusals.</p>
+        <div class="choices pills" id="prompts" role="group" aria-label="Verification prompt"></div>
+        <pre id="prompt" aria-live="polite"></pre>
+        <button data-copy="prompt">Copy prompt</button>
+      </div>
+      <div class="field-notes">
+        <h3>Four debrief questions <span lang="zh-Hant">復盤四問</span></h3>
+        <div class="pair concepts" id="debrief"></div>
+      </div>
     </section>
 
     <section id="playbook">
       <div class="intro">
-        <small>Act IV &nbsp; / &nbsp; What transfers next</small>
+        <small>Act V &nbsp; / &nbsp; What transfers to ASC27</small>
         <h2>The ASC Prelims Playbook</h2>
         <p>Move a climate grid across several nodes and the next wait may be an MPI neighbor exchange. What would you measure first at the ASC Student Supercomputer Challenge?</p>
       </div>
@@ -318,6 +427,30 @@ while budget_left():
         <li><h4>Budget the swarm</h4>Assign separate GPU-minute budgets to kernel fusion, domain partitioning and communication overlap. Automate keep or revert. Record the hypothesis, machine, error and median in a decision log.</li>
         <li><h4>Red-team your own spec</h4>Try uneven partitions and dimensions outside the tuning set. Check that every grid row survives the exchange. In a closed molecular dynamics run, test momentum conservation before submitting.</li>
       </ol>
+      <div class="field-notes" id="team-matching">
+        <small>Dec 29 – Jan 8, 2027 &nbsp; / &nbsp; ASC27 Team Formation</small>
+        <h3>Building a five-person ASC27 team from Radar 2.0</h3>
+        <p>Each ASC27 squad has <strong>five undergraduates + one faculty advisor</strong> (confirm teams by <strong>Jan 8</strong>; official registration closes <strong>Jan 10, 2027</strong>). Every genuine LegacyFlow submission qualifies for team matching — you do not need a sub-100 ms time. Instead of stacking five identical profiles, pair complementary Radar 2.0 strengths across these roles:</p>
+        <div class="pair concepts">
+          <div>
+            <h4>1 · Kernel &amp; GPU Architect</h4>
+            <p>High <b>Perf</b> + <b>HW/Sys</b>. Owns Tensor Core layouts, roofline budgets, and hotspots inside CUDA / Triton / C++ workloads.</p>
+          </div>
+          <div>
+            <h4>2 · Harness &amp; Swarm Lead</h4>
+            <p>High <b>Harness</b> + <b>Efficiency</b>. Builds sub-60s benchmark ratchets, clean Slurm sweeps, and multi-model search workflows.</p>
+          </div>
+          <div>
+            <h4>3 · Numerical &amp; Red-Team Verifier</h4>
+            <p>High <b>Algo/Num</b> + <b>Red-Team</b> + <b>Resilience</b>. Owns oracles, conservation checks, and adversarial edge cases before judging.</p>
+          </div>
+          <div>
+            <h4>4 · Systems, MPI &amp; Domain Lead</h4>
+            <p>Balances multi-node MPI/NCCL/HPL builds with domain science (climate, MD, AI serving) and the English proposal defense — ideal for cross-major &amp; Year 1–2 builders.</p>
+          </div>
+        </div>
+        <p style="margin-top:16px"><strong>Looking for teammates?</strong> Message the organizers privately during <strong>Dec 29 – Jan 3</strong> with your GitHub handle, year/major, and preferred role above. Organizers will run a balanced matching draft alongside self-formed squads.</p>
+      </div>
     </section>
   </main>
   <footer>
@@ -326,8 +459,6 @@ while budget_left():
       <a href="../">Leaderboard</a>
       <a href="../brief/">Hacking Brief</a>
       <a href="../radar-v2/">Radar 2.0</a>
-      <a href="../blog/">Part I Archive</a>
-      <a href="../blog-agents/">Part II Archive</a>
     </nav>
   </footer>
 </body>

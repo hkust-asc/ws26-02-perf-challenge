@@ -61,7 +61,7 @@ const regions = [
     label: "Hidden benchmark",
     color: "#58C4DD",
     point: [272, 47],
-    dims: "Attention N = 10,240 · Diffusion H = 2,048, steps = 48",
+    dims: "Attention N = 10,240 · Diffusion H = 2,048, steps = 160",
     title: "PR #2 · Split-FP16 + codec",
     explanation: "Different benchmarks reach different fast paths. Large attention uses split products. Diffusion packs the grid into 24-bit cells. Both sizes lie outside the legal counterexample region."
   },
@@ -75,10 +75,23 @@ const regions = [
   },
   {
     label: "Adversarial edge case",
-    color: "#FC8679",
+    color: "#FC6255",
     point: [245, 161],
     dims: "N == D == 64 · P and M both 64 × 64",
-    title: "PR #13 · Pinned-buffer collision",
+    title: "Earlier solver · Pinned-buffer collision",
     explanation: "A different entry cached pinned memory by key=(shape, dtype). Both inputs got the same buffer. Copying M overwrote P and broke correctness. A buffer key needs to distinguish inputs that live at the same time."
   }
 ];
+
+const radarColors = ["#58C4DD", "#83C167", "#F7D560", "#FC6255"];
+
+const axisLabels = {
+  perf: "Perf",
+  hw_sys: "HW/Sys",
+  algo_num: "Algo/Num",
+  resilience: "Resilience",
+  independence: "Independence",
+  efficiency: "Efficiency",
+  redteam: "Red-Team",
+  harness: "Harness"
+};

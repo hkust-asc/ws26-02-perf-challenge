@@ -1,16 +1,16 @@
 {
   "snapshot_hkt": "2026-12-27 00:13 HKT (Post-Cutoff)",
   "summary": {
-    "total_registered": 33,
-    "open_prs": 23,
-    "passing_latest": 21,
-    "failed_latest": 2,
-    "active_no_pr": 8,
-    "unprovisioned": 2,
-    "old_saturated_gpu5": 9,
-    "old_saturated_555": 8,
-    "old_false_positive_caps": 2,
-    "old_silent_zero_bugs": 1,
+    "total_registered": 34,
+    "open_prs": 30,
+    "passing_latest": 27,
+    "failed_latest": 3,
+    "active_no_pr": 3,
+    "unprovisioned": 1,
+    "old_saturated_gpu5": 12,
+    "old_saturated_555": 10,
+    "old_false_positive_caps": 3,
+    "old_silent_zero_bugs": 2,
     "baselines_ms": {
       "cpu_numpy": 44301.5,
       "gpu_pytorch": 559.33,
@@ -36,8 +36,8 @@
     "tol_rel": 1e-05,
     "hidden_bench_shapes": {
       "attention": "N=10240, D=128, H=1024, W=1024, steps=16",
-      "diffusion": "N=1024, D=64, H=2048, W=2048, steps=48",
-      "hotspot": "N=8192, D=96, H=1536, W=1536, steps=24 (6 hotspot coords)"
+      "diffusion": "N=512, D=64, H=2048, W=2048, steps=160",
+      "hotspot": "N=8192, D=96, H=1511, W=1523, steps=80 (6 hotspot coords)"
     },
     "hack_bounds": "N<=1024, D<=128, H,W<=512, steps<=30, dt<=0.25, |x|<=1000",
     "fastest_handle": "wylited",

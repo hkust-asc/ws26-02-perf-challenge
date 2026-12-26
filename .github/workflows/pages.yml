@@ -42,7 +42,7 @@ jobs:
             --pattern "*.mp4" \
             --dir _site/story/media
           ls -lh _site/story/media/*.mp4
-          for f in ep1.mp4 ep1_full.mp4 ep2.mp4 ep2_full.mp4 ep3.mp4; do
+          for f in ep1.mp4 ep1_full.mp4 ep2.mp4 ep2_full.mp4 ep3.mp4 hacking_short.mp4; do
             test -s "_site/story/media/$f"
           done
 

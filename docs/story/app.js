@@ -1,7 +1,7 @@
 "use strict";
 
 const byId = id => document.getElementById(id);
-const videos = Array.from(document.querySelectorAll("video"));
+const videos = Array.from(document.querySelectorAll(".theater video"));
 const films = Array.from(document.querySelectorAll(".films a"));
 const menu = byId("links");
 
@@ -142,9 +142,6 @@ function setupFilm(video, index) {
     }
     theater.querySelector(".film-bar").append(controls);
   }
-  video.addEventListener("play", () => {
-    for (const other of videos) if (other !== video) other.pause();
-  });
   card.addEventListener("click", () => {
     video.focus({ preventScroll: true });
     playVideo(video);
@@ -215,6 +212,14 @@ document.querySelector(".times a").addEventListener("click", () => {
   playVideo(videos[0]);
 });
 
+const players = document.querySelectorAll("video");
+for (const player of players) {
+  player.addEventListener("play", () => {
+    player.classList.remove("poster");
+    for (const other of players) if (other !== player) other.pause();
+  });
+}
+if (window.LEGACYFLOW_VIDEO_BASE) byId("hacking_short").src = window.LEGACYFLOW_VIDEO_BASE + "hacking_short.mp4";
 const selectEditions = videos.map(setupFilm);
 videos.forEach((video, index) => {
   video.dataset.edition = filmEditions[video.id].full ? "full" : "preview";
@@ -232,9 +237,7 @@ function choices(id, labels, selected, onSelect) {
     const button = element("button", label);
     button.setAttribute("aria-pressed", index === selected);
     button.addEventListener("click", () => {
-      buttons[selected].setAttribute("aria-pressed", "false");
-      selected = index;
-      button.setAttribute("aria-pressed", "true");
+      for (const item of buttons) item.setAttribute("aria-pressed", item === button);
       onSelect(index);
     });
     container.append(button);
@@ -280,7 +283,7 @@ function barChart(id, labels, colors) {
     const value = graphic("text", { x: 317, y: top + 4, "text-anchor": "end" });
     chart.append(
       graphic("text", { x: 0, y: top + 4 }, label),
-      graphic("rect", { x: 78, y: top - 6, width: 171, height: 12, rx: 2, fill: "#282c34" }),
+      graphic("rect", { x: 78, y: top - 6, width: 171, height: 12, rx: 2, fill: "#ECEBE6", opacity: .13 }),
       bar, value
     );
     return { bar, value };
@@ -298,7 +301,7 @@ function barChart(id, labels, colors) {
 function setupSimulator() {
   let workload = workloads[1];
   let stage = 4;
-  const colors = ["#C792EA", "#F4D35E", "#58C4DD", "#83C167", "#FC8679"];
+  const colors = ["#F0AC5F", "#F7D560", "#58C4DD", "#83C167", "#FC6255"];
   const phases = barChart("bars", ["Pack", "Upload", "Attention", "Grid", "Download"], colors);
   const pipes = barChart("pipes", ["FP16 TC", "FP64", "HBM2", "PCIe"], colors);
   function render() {
@@ -449,6 +452,445 @@ function showRegion(index) {
   byId("case").replaceChildren(element("div", region.dims, "dims"), title, element("p", region.explanation));
 }
 
+
+function setupProbe({ p0, p1, p2, p3, p4, pole, guard }) {
+  const plot = byId("curves");
+  const slider = byId("probe-u");
+  const max = Number(slider.max);
+  const horizontal = value => 45 + value * 338 / max;
+  const vertical = value => 13 - 288 * value;
+
+  function reaction(value) {
+    const square = value * value;
+    const polynomial = (((p4 * square + p3) * square + p2) * square + p1) * square + p0;
+    return [
+      -0.1 * Math.tanh(value) + 0.05 * Math.sin(value),
+      value * polynomial / (square + pole),
+      value * (-0.05 + square * (0.025 - 31 / 2400 * square))
+    ];
+  }
+
+  for (const tick of [0, -0.25, -0.5]) {
+    const top = vertical(tick);
+    plot.append(
+      graphic("line", { x1: 45, x2: 383, y1: top, y2: top }),
+      graphic("text", { x: 40, y: top + 4, "text-anchor": "end" }, tick)
+    );
+  }
+  for (const tick of [0, 0.5, 1, Math.PI / 2, max]) {
+    const left = horizontal(tick);
+    const radius = tick === Math.PI / 2;
+    plot.append(graphic("text", { x: left, y: 184, "text-anchor": "middle" }, radius ? "π/2" : tick));
+    if (radius) plot.append(graphic("line", { x1: left, x2: left, y1: 4, y2: 166, "stroke-dasharray": "4 3", class: "radius" }));
+  }
+  const samples = Array.from({ length: 221 }, (_, index) => index / 100);
+  const markers = ["#ECEBE6", "#83C167", "#FC6255"].map((color, index) => {
+    const points = samples.map(value => [horizontal(value), vertical(reaction(value)[index])]);
+    plot.append(graphic("polyline", {
+      points: points.join(" "), stroke: color, fill: "none",
+      "stroke-width": index === 0 ? 4 : 2,
+      "stroke-dasharray": index === 2 ? "6 4" : "none"
+    }));
+    return graphic("circle", { r: index === 0 ? 6 : 4, fill: color });
+  });
+  const guide = graphic("line", { y1: 2, y2: 166, class: "guide" });
+  plot.append(guide, ...markers);
+
+  function update() {
+    const value = slider.valueAsNumber;
+    const values = reaction(value);
+    const [truth, rational, taylor] = values;
+    const left = horizontal(value);
+    guide.setAttribute("x1", left);
+    guide.setAttribute("x2", left);
+    markers.forEach((marker, index) => {
+      marker.setAttribute("cx", left);
+      marker.setAttribute("cy", vertical(values[index]));
+    });
+    byId("probe-value").textContent = value.toFixed(2);
+    byId("exact").textContent = truth.toFixed(8);
+    byId("rational-error").textContent = Math.abs(rational - truth).toExponential(2);
+    byId("taylor-error").textContent = Math.abs(taylor - truth).toExponential(2);
+    byId("probe-note").textContent = value > guard
+      ? "Past u = " + guard + ", v155 switches to the full functions. The green curve shows what the polynomial ratio alone would predict."
+      : "The green curve traces u · P₄(u²) / (u² + π²/4). It sits on the white reference curve at this scale. Both errors are absolute.";
+  }
+  slider.addEventListener("input", update);
+  update();
+}
+
+function setupMilestones(milestones) {
+  const labels = milestones.map(({ ms }) => {
+    if (ms >= 1000) return (ms / 1000).toFixed(1) + " s";
+    const precision = ms >= 100 ? 0 : ms >= 18 ? 1 : 2;
+    return ms.toLocaleString("en-US", { maximumFractionDigits: precision }) + " ms";
+  });
+  function display(index) {
+    const { label, note } = milestones[index];
+    byId("breakthrough").replaceChildren(element("b", label), " · ", note);
+  }
+  choices("milestones", labels, 0, display);
+  display(0);
+}
+
+function setupPulse({ hourly_jobs: hourly, cluster_aggregates: totals, archetypes, counts }) {
+  const chart = byId("hours");
+  const outcomes = byId("outcomes");
+  const format = count => count.toLocaleString("en-US");
+  outcomes.append(element("b", format(counts.total_jobs) + " jobs"));
+  for (const status of ["completed", "failed", "timeouts", "cancelled"]) {
+    outcomes.append(element("span", format(totals["total_" + status]) + " " + status));
+  }
+  const bins = new Map(hourly);
+  const span = 173;
+  const end = Date.parse(hourly.at(-1)[0] + ":00Z");
+  const hours = Array.from({ length: span }, (_, index) => {
+    const instant = end - (span - index - 1) * 3600000;
+    const utcHour = new Date(instant).toISOString().slice(0, 13);
+    const local = new Date(instant + 8 * 3600000).toISOString();
+    return { day: local.slice(8, 10), hour: local.slice(11, 13), count: bins.get(utcHour) || 0 };
+  });
+  const peak = Math.max(...bins.values());
+  const reported = hours.reduce((sum, item) => sum + item.count, 0);
+  const recent = hours.slice(-24).reduce((sum, item) => sum + item.count, 0);
+  byId("hour-summary").textContent = "Dec 19–26 HKT · " + format(reported) + " jobs with hourly data · " + recent + " in the final 24 hours";
+
+  function draw() {
+    const width = Math.max(300, chart.clientWidth);
+    const step = (width - 30) / span;
+    chart.setAttribute("viewBox", "0 0 " + width + " 150");
+    chart.replaceChildren();
+    for (const value of [0, peak]) {
+      const top = 120 - 108 * value / peak;
+      chart.append(
+        graphic("text", { x: 23, y: top + 4, "text-anchor": "end" }, value),
+        graphic("line", { x1: 30, x2: width, y1: top, y2: top })
+      );
+    }
+    hours.forEach(({ day, hour, count }, index) => {
+      const left = 30 + index * step;
+      const height = count * 108 / peak;
+      const bar = graphic("rect", {
+        x: left, y: 120 - height, width: step * .82, height,
+        fill: index >= span - 24 ? "#F7D560" : "#58C4DD"
+      });
+      bar.append(graphic("title", {}, "Dec " + day + ", " + hour + ":00 HKT · " + count + " jobs"));
+      chart.append(bar);
+      if (hour === "00") chart.append(graphic("text", { x: left, y: 142, "text-anchor": "middle" }, day));
+    });
+  }
+  new ResizeObserver(draw).observe(chart);
+
+  function display(index) {
+    const group = archetypes[index];
+    byId("pattern").replaceChildren(
+      element("b", group.count + " solvers · " + group.rangeMs),
+      element("div", group.loop),
+      element("p", group.members.join(" · "), "handles"),
+      element("p", group.lesson)
+    );
+  }
+  choices("archetypes", archetypes.map(group => group.short), 0, display);
+  display(0);
+}
+
+
+function drawRadar(chart, axes, selection, focus, inspect) {
+  const old = axes.length === 5;
+  const limit = old ? 5 : 10;
+  const position = (index, radius) => {
+    const angle = (index + (old ? 0 : .5)) * 2 * Math.PI / axes.length - Math.PI / 2;
+    return [210 + Math.cos(angle) * radius, 190 + Math.sin(angle) * radius];
+  };
+  const caption = (left, label) => graphic("text", { x: left, y: 19, class: "hemisphere", "text-anchor": "middle" }, label);
+  chart.replaceChildren();
+  if (old) {
+    chart.append(caption(210, "OLD 5  /  OUT OF 5"));
+  } else {
+    chart.append(caption(105, "AGENTIC"), caption(315, "TECHNICAL"));
+    chart.append(graphic("line", { x1: 210, x2: 210, y1: 35, y2: 343, "stroke-dasharray": "3 5" }));
+  }
+  for (let ring = 1; ring <= 5; ring++) {
+    const points = axes.map((_, index) => position(index, ring * 24));
+    chart.append(graphic("polygon", { points: points.join(" "), class: "ring" }));
+  }
+  axes.forEach((_, index) => {
+    const [left, top] = position(index, 120);
+    chart.append(graphic("line", { x1: 210, y1: 190, x2: left, y2: top }));
+  });
+  for (const [player, color] of selection) {
+    const scores = old ? player.old_radar?.scores : player.scores_v2;
+    if (!scores) continue;
+    const points = axes.map(({ key }, index) => position(index, 120 * scores[key] / limit));
+    const active = player === focus;
+    const polygon = graphic("polygon", {
+      points: points.join(" "), fill: color, stroke: color,
+      "fill-opacity": active ? .12 : .035, "stroke-width": active ? 3 : 2,
+      "stroke-linejoin": "round", "data-player": player.github_login
+    });
+    polygon.append(graphic("title", {}, player.github_login));
+    chart.append(polygon);
+    for (const [left, top] of points) {
+      chart.append(graphic("circle", { cx: left, cy: top, r: active ? 3.6 : 2.7, fill: color }));
+    }
+  }
+  axes.forEach((axis, index) => {
+    const [left, top] = position(index, 120);
+    const side = Math.abs(left - 210) > 100;
+    const anchor = side ? (left < 210 ? "end" : "start") : "middle";
+    const labelLeft = left + Math.sign(left - 210) * (side ? 9 : 13);
+    const labelTop = top + (side ? 0 : Math.sign(top - 190) * 24);
+    const label = graphic("g", {
+      role: "button", tabindex: 0, "data-axis": axis.key, "aria-label": "Explain " + axis.en,
+      transform: "translate(" + labelLeft + " " + labelTop + ")"
+    });
+    label.append(
+      graphic("rect", { x: side ? (left < 210 ? -88 : 0) : -53, y: -19, width: side ? 88 : 106, height: 38, fill: "transparent" }),
+      graphic("text", { y: 5, "text-anchor": anchor }, axisLabels[axis.key] || axis.en)
+    );
+    label.addEventListener("click", () => inspect(axis));
+    label.addEventListener("keydown", event => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        inspect(axis);
+      }
+    });
+    chart.append(label);
+  });
+  chart.append(graphic("text", { x: 210, y: 370, "text-anchor": "middle" }, old ? "Select a label for old scores" : "Select an axis  ·  0–10"));
+}
+
+function setupRadar({ axes, old_axes: oldAxes, participants, summary_stats: stats, presets }) {
+  byId("radar-intro").replaceChildren(
+    stats.old_saturated_gpu5 + " entries scored 5 on GPU and " + stats.old_saturated_555 + " tied at 5/5/5 on GPU, algorithm and system. A ",
+    element("code", "\\brequests\\b"),
+    " match in comments capped " + stats.old_false_positive_caps + " engineering scores, while " + stats.old_silent_zero_bugs + " LLM reviews silently returned all zeros."
+  );
+  const players = participants.map(entry => entry.public_fields);
+  const selection = new Map();
+  const display = byId("radar-display");
+  const search = byId("search");
+  const scoreButtons = new Map();
+  const oldChart = byId("old-chart");
+  const result = player => player.median_ms == null ? player.status_badge : player.median_ms.toFixed(2) + " ms";
+  let focus;
+  let axis = axes.find(item => item.key === "harness");
+  let compare = false;
+  let filter = 0;
+
+  function inspectAxis(next) {
+    axis = next;
+    for (const label of display.querySelectorAll("[data-axis]")) {
+      label.setAttribute("aria-pressed", label.dataset.axis === axis.key);
+    }
+    for (const [item, button] of scoreButtons) button.setAttribute("aria-pressed", item === axis);
+    byId("axis-description").replaceChildren(element("b", axis.en + " · "), axis.description);
+    byId("evidence-note").textContent = focus?.evidence_v2[axis.key] || "";
+  }
+
+  function inspectOldAxis(item) {
+    const scores = Array.from(selection.keys(), player => {
+      const value = player.old_radar?.scores[item.key];
+      return player.github_login + " " + (value == null ? "—" : value.toFixed(1));
+    });
+    byId("old-note").replaceChildren(element("b", item.en + " / 5 · "), scores.join(" · "));
+  }
+
+  for (const item of axes) {
+    const button = element("button");
+    button.append(element("span", axisLabels[item.key]), element("b"));
+    button.addEventListener("click", () => inspectAxis(item));
+    byId("scores").append(button);
+    scoreButtons.set(item, button);
+  }
+
+  function renderCharts() {
+    display.classList.toggle("compare", compare);
+    oldChart.hidden = !compare;
+    if (compare) {
+      drawRadar(oldChart.querySelector("svg"), oldAxes, selection, focus, inspectOldAxis);
+      const flags = focus?.old_radar?.diagnostic_flags || [];
+      if (flags.includes("false_positive_requests_cap")) {
+        byId("old-note").replaceChildren(element("b", "5/5/5 · Engineering 2.0/5. "), "The grader mistook “requests” in a C++ comment for a network import.");
+      } else if (flags.includes("silent_all_zero_llm_bug")) {
+        byId("old-note").textContent = "An empty review left five zero scores for a passing solver.";
+      } else {
+        byId("old-note").textContent = focus?.old_radar ? "Select an old axis to compare scores out of five." : "No old review for this selection.";
+      }
+    }
+    drawRadar(byId("new-chart").querySelector("svg"), axes, selection, focus, inspectAxis);
+    byId("evidence").hidden = !focus;
+    if (focus) {
+      byId("evidence").style.setProperty("--player", selection.get(focus));
+      byId("focus-handle").textContent = focus.github_login;
+      const rank = focus.rank ? "#" + focus.rank + " · " : "";
+      byId("focus-result").textContent = rank + result(focus) + " · " + focus.archetype;
+      for (const [item, button] of scoreButtons) {
+        button.lastChild.textContent = focus.scores_v2[item.key].toFixed(1);
+      }
+    }
+    inspectAxis(axis);
+  }
+
+  function renderChips() {
+    const chips = byId("chips");
+    chips.replaceChildren();
+    if (!selection.size) chips.textContent = "Choose a participant from the public roster.";
+    for (const [player, color] of selection) {
+      const chip = element("div");
+      chip.style.setProperty("--player", color);
+      const name = element("button", player.github_login);
+      const remove = element("button", "×");
+      name.setAttribute("aria-pressed", player === focus);
+      name.addEventListener("click", () => {
+        focus = player;
+        for (const button of chips.querySelectorAll("button:first-child")) button.setAttribute("aria-pressed", button === name);
+        renderCharts();
+      });
+      remove.setAttribute("aria-label", "Remove " + player.github_login);
+      remove.addEventListener("click", () => {
+        toggle(player);
+        (chips.querySelector("button") || search).focus({ preventScroll: true });
+      });
+      chip.append(name, remove);
+      chips.append(chip);
+    }
+  }
+
+  function toggle(player) {
+    if (selection.has(player)) {
+      selection.delete(player);
+      if (focus === player) focus = selection.keys().next().value;
+    } else {
+      if (selection.size === radarColors.length) selection.delete(selection.keys().next().value);
+      const used = Array.from(selection.values());
+      selection.set(player, radarColors.find(color => !used.includes(color)));
+      focus = player;
+    }
+    for (const button of presetButtons) button.setAttribute("aria-pressed", "false");
+    renderChips();
+    renderCharts();
+    updateRoster();
+  }
+
+  const rows = players.map(player => {
+    const row = element("button");
+    row.append(
+      element("span", player.rank ? "#" + player.rank : "—"),
+      element("b", player.github_login),
+      element("span", player.archetype),
+      element("span", result(player)),
+      element("span")
+    );
+    row.addEventListener("click", () => toggle(player));
+    byId("participants").append(row);
+    return row;
+  });
+  const empty = element("p", "No matches. Try another handle or filter.");
+  byId("participants").append(empty);
+
+  function updateRoster() {
+    const query = search.value.trim().toLowerCase();
+    let visible = 0;
+    players.forEach((player, index) => {
+      const row = rows[index];
+      const passed = player.status === "passed";
+      const filters = [true, passed, passed && player.median_ms < 100, !passed];
+      row.hidden = !filters[filter] || !player.github_login.toLowerCase().includes(query);
+      if (!row.hidden) visible++;
+      row.setAttribute("aria-pressed", selection.has(player));
+      row.style.setProperty("--player", selection.get(player) || "currentColor");
+      row.lastChild.textContent = selection.has(player) ? "✓" : "+";
+    });
+    empty.hidden = !!visible;
+    byId("roster-count").textContent = visible + " / " + players.length;
+  }
+  choices("filters", ["All " + players.length, "Passed " + stats.passing_latest, "Sub-100ms", "Failed / No PR"], 0, index => {
+    filter = index;
+    updateRoster();
+  });
+  search.addEventListener("input", updateRoster);
+
+  const modeButtons = choices("radar-mode", ["New 8-Axis", "Old 5 vs New 8"], 0, index => {
+    compare = index === 1;
+    renderCharts();
+  });
+
+  function applyPreset(index) {
+    const preset = presets[index];
+    selection.clear();
+    preset.handles.forEach((handle, slot) => {
+      selection.set(players.find(player => player.github_login === handle), radarColors[slot]);
+    });
+    focus = selection.keys().next().value;
+    compare = preset.mode === "compare";
+    modeButtons.forEach((button, position) => button.setAttribute("aria-pressed", position === Number(compare)));
+    renderChips();
+    renderCharts();
+    updateRoster();
+  }
+  const presetButtons = choices("presets", presets.map(item => item.label.split(" (")[0]), 0, applyPreset);
+  applyPreset(0);
+}
+
+
+function setupHacking(samples, kit) {
+  function inspect(index) {
+    const sample = samples[index];
+    byId("snippet").textContent = sample.code;
+    byId("finding").textContent = sample.summary.split(/(?<=\.) (?=[A-Z])/).slice(0, 2).join(" ");
+  }
+  choices("samples", samples.map(item => item.tab), 0, inspect);
+  inspect(0);
+  byId("verify").textContent = kit.verify_cmd;
+
+  const promptButton = document.querySelector('[data-copy="prompt"]');
+  function display(index) {
+    byId("prompt").textContent = kit.prompts[index].text;
+    promptButton.textContent = "Copy prompt";
+  }
+  choices("prompts", kit.prompts.map(item => item.label), 0, display);
+  display(0);
+
+  for (const button of document.querySelectorAll("[data-copy]")) {
+    const label = button.textContent;
+    const target = byId(button.dataset.copy);
+    let timer;
+    button.addEventListener("click", async () => {
+      const content = target.textContent;
+      clearTimeout(timer);
+      try {
+        await navigator.clipboard.writeText(content);
+        if (target.textContent === content) button.textContent = "Copied ✓";
+      } catch {
+        const range = document.createRange();
+        range.selectNodeContents(target);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        button.textContent = "Selected · copy manually";
+      }
+      timer = setTimeout(() => button.textContent = label, 2200);
+    });
+  }
+  for (const question of kit.debrief_questions) {
+    const card = element("div");
+    card.append(element("h4", question.title), element("p", question.body));
+    byId("debrief").append(card);
+  }
+}
+
+async function setupStory() {
+  const response = await fetch("bundle.json");
+  if (!response.ok) throw new Error("Could not load the public data");
+  const bundle = await response.json();
+  setupProbe(bundle.rational_solver);
+  setupMilestones(bundle.milestones);
+  setupPulse(bundle);
+  setupRadar(bundle.radar);
+  setupHacking(bundle.microscope, bundle.hacking_kit);
+}
+
 setupSimulator();
 setupCohort().catch(() => {
   const link = element("a", "Open the cohort data");
@@ -457,3 +899,9 @@ setupCohort().catch(() => {
 });
 choices("modes", regions.map(region => region.label), 0, showRegion);
 showRegion(0);
+setupStory().catch(() => {
+  for (const id of ["probe", "evolution", "pulse", "explorer", "microscope", "prompt-kit", "debrief"]) {
+    byId(id).replaceChildren(element("p", "Public data unavailable. Reload the page to try again."));
+  }
+  document.querySelector(".command").hidden = true;
+});
