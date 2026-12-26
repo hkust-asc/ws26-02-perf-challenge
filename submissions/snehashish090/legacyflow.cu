@@ -196,34 +196,19 @@ struct Workspace {
     float* d_P_raw_f32 = nullptr;
     size_t d_P_raw_f32_cap = 0;
 
-<<<<<<< HEAD
-    // Single combined score buffer + single FP16 tail buffer + 8B uint2 top list
-    // (x = col, y = __float_as_uint(weight)).
-=======
     // Single combined score buffer + single FP16 tail buffer + compact 4B top col list.
->>>>>>> 6d8ec9a (v13)
     float* d_S = nullptr;
     size_t d_S_cap = 0;
     half* d_A_tail_h = nullptr;
     size_t d_A_tail_h_cap = 0;
     float* d_U_tail = nullptr;
     size_t d_U_tail_cap = 0;
-<<<<<<< HEAD
-    double* d_tail_frac = nullptr;
-    size_t d_tail_frac_cap = 0;
-=======
->>>>>>> 6d8ec9a (v13)
     double* d_drop_bound = nullptr;
     size_t d_drop_bound_cap = 0;
     float* d_row_max = nullptr;
     size_t d_row_max_cap = 0;
-<<<<<<< HEAD
-    uint2* d_top_entries = nullptr;
-    size_t d_top_entries_cap = 0;
-=======
     uint32_t* d_top_cols = nullptr;
     size_t d_top_cols_cap = 0;
->>>>>>> 6d8ec9a (v13)
     uint32_t* d_top_cnt = nullptr;
     size_t d_top_cnt_cap = 0;
     AttnFlagsOut* d_attn_flags = nullptr;
@@ -313,15 +298,9 @@ static int compute_bstrip(int N, int D) {
     (void)D;
     const int N_pad = ((N + 7) / 8) * 8;
     const size_t budget_bytes = static_cast<size_t>(8) * 1024 * 1024 * 1024;
-<<<<<<< HEAD
-    // Per strip row: d_S (4B) + d_A_tail_h (2B) + d_top_entries (MAX_TOP_PER_ROW * 8B).
-    const size_t per_row = static_cast<size_t>(N_pad) * 6 +
-                           static_cast<size_t>(MAX_TOP_PER_ROW) * sizeof(uint2);
-=======
     // Per strip row: d_S (4B) + d_A_tail_h (2B) + d_top_cols (MAX_TOP_PER_ROW * 4B).
     const size_t per_row = static_cast<size_t>(N_pad) * 6 +
                            static_cast<size_t>(MAX_TOP_PER_ROW) * sizeof(uint32_t);
->>>>>>> 6d8ec9a (v13)
     size_t max_rows = budget_bytes / std::max<size_t>(per_row, 1);
     if (max_rows >= static_cast<size_t>(N)) return N;
     if (max_rows < 1024) max_rows = 1024;
@@ -774,16 +753,9 @@ void fp16k3_splitsm_stream_kernel(
     int N_pad,
     float thr_u,
     half* __restrict__ A_tail_h,
-<<<<<<< HEAD
-    uint2* __restrict__ top_entries,
-    uint32_t* __restrict__ top_cnt,
-    double* __restrict__ row_sum_out,
-    double* __restrict__ tail_frac_out,
-=======
     uint32_t* __restrict__ top_cols,
     uint32_t* __restrict__ top_cnt,
     double* __restrict__ tail_sum_out,
->>>>>>> 6d8ec9a (v13)
     double* __restrict__ drop_bound_out,
     float* __restrict__ row_max_out,
     int* __restrict__ ovf_flag,
@@ -803,10 +775,6 @@ void fp16k3_splitsm_stream_kernel(
     uint2* out_h_v = reinterpret_cast<uint2*>(A_tail_h + row_off);
     const half z = __float2half(0.0f);
 
-<<<<<<< HEAD
-    __shared__ double sm_l[nwarps];
-=======
->>>>>>> 6d8ec9a (v13)
     __shared__ double sm_t[nwarps];
     __shared__ double sm_d[nwarps];
     __shared__ float sm_mx[nwarps];
@@ -848,14 +816,6 @@ void fp16k3_splitsm_stream_kernel(
 
     const float shift_f = sh_max;
     const float drop_lim = -(thr_u + 16.0f);
-<<<<<<< HEAD
-    uint2* my_top = top_entries + static_cast<size_t>(r) * MAX_TOP_PER_ROW;
-    double lsum_top = 0.0;
-    float lsum_tail = 0.0f;
-    float lsum_drop = 0.0f;
-
-    // Phase 2: pure-FP32 classify from smem cache -> A_tail_h + uint2 top list.
-=======
     uint32_t* my_top = top_cols + static_cast<size_t>(r) * MAX_TOP_PER_ROW;
     float lsum_tail = 0.0f;
     float lsum_drop = 0.0f;
@@ -863,16 +823,11 @@ void fp16k3_splitsm_stream_kernel(
     // Phase 2: pure-FP32 classify from smem cache -> A_tail_h + 4B top col list.
     // Top weights are computed directly in exact FP64 inside sparse_u_top_f4_kernel
     // using P_f32 already in registers (eliminating Volta HMMA truncation error!).
->>>>>>> 6d8ec9a (v13)
 #pragma unroll 2
     for (int it = 0; it < vec_iters; ++it) {
         const int jv = tid + it * THREADS;
         int nhit = 0;
-<<<<<<< HEAD
-        uint2 hits[4];
-=======
         uint32_t hits[4];
->>>>>>> 6d8ec9a (v13)
         if (jv < vec_n) {
             const int j = jv << 2;
             const float4 h = (jv < cache_n) ? cache_v[jv] : __ldg(s_v + jv);
@@ -885,13 +840,7 @@ void fp16k3_splitsm_stream_kernel(
                     atomicExch(&sh_ovf, 1);
                     ah[k] = z;
                 } else if (d >= -thr_u) {
-<<<<<<< HEAD
-                    const float w = expf(d);
-                    lsum_top += static_cast<double>(w);
-                    hits[nhit++] = make_uint2(static_cast<uint32_t>(j + k), __float_as_uint(w));
-=======
                     hits[nhit++] = static_cast<uint32_t>(j + k);
->>>>>>> 6d8ec9a (v13)
                     ah[k] = z;
                 } else if (d < drop_lim) {
                     lsum_drop += __expf(fmaxf(d, -85.0f));
@@ -934,15 +883,8 @@ void fp16k3_splitsm_stream_kernel(
             if (!(d <= 30.0f)) {
                 atomicExch(&sh_ovf, 1);
             } else if (d >= -thr_u) {
-<<<<<<< HEAD
-                const float w = expf(d);
-                lsum_top += static_cast<double>(w);
-                uint32_t p = atomicAdd(&sh_cnt, 1u);
-                if (p < MAX_TOP_PER_ROW) my_top[p] = make_uint2(static_cast<uint32_t>(j), __float_as_uint(w));
-=======
                 uint32_t p = atomicAdd(&sh_cnt, 1u);
                 if (p < MAX_TOP_PER_ROW) my_top[p] = static_cast<uint32_t>(j);
->>>>>>> 6d8ec9a (v13)
             } else if (d < drop_lim) {
                 lsum_drop += __expf(fmaxf(d, -85.0f));
             } else {
@@ -955,25 +897,6 @@ void fp16k3_splitsm_stream_kernel(
     }
 
     const double tail_scale_d = exp(-static_cast<double>(thr_u));
-<<<<<<< HEAD
-    const double ltail_d = static_cast<double>(lsum_tail) * tail_scale_d;
-    double lsum = warp_reduce_sum(lsum_top + ltail_d);
-    double tsum = warp_reduce_sum(ltail_d);
-    double dsum = warp_reduce_sum(static_cast<double>(lsum_drop));
-    if (lane == 0) { sm_l[wid] = lsum; sm_t[wid] = tsum; sm_d[wid] = dsum; }
-    __syncthreads();
-    if (tid == 0 && sh_ovf) atomicExch(ovf_flag, 1);
-    if (wid == 0) {
-        double v = (lane < nwarps) ? sm_l[lane] : 0.0;
-        double tv = (lane < nwarps) ? sm_t[lane] : 0.0;
-        double dv = (lane < nwarps) ? sm_d[lane] : 0.0;
-        v = warp_reduce_sum(v);
-        tv = warp_reduce_sum(tv);
-        dv = warp_reduce_sum(dv);
-        if (lane == 0) {
-            row_sum_out[r] = v;
-            tail_frac_out[r] = (v > 0.0) ? (tv / v) : 0.0;
-=======
     double tsum = warp_reduce_sum(static_cast<double>(lsum_tail) * tail_scale_d);
     double dsum = warp_reduce_sum(static_cast<double>(lsum_drop));
     if (lane == 0) { sm_t[wid] = tsum; sm_d[wid] = dsum; }
@@ -986,7 +909,6 @@ void fp16k3_splitsm_stream_kernel(
         dv = warp_reduce_sum(dv);
         if (lane == 0) {
             tail_sum_out[r] = tv;
->>>>>>> 6d8ec9a (v13)
             drop_bound_out[r] = dv * 1.02;
             row_max_out[r] = sh_max;
             top_cnt[r] = sh_cnt;  // uncapped for exact per-row top_trunc check
@@ -1030,13 +952,8 @@ static int launch_engine1_onepass_softmax(int bs, int N, int N_pad) {
 #define LF_OPS_LAUNCH(T)                                                              \
     fp16k3_splitsm_stream_kernel<T><<<bs, T, dyn_bytes, g_ws.stream_attn>>>(          \
         g_ws.d_S, bs, N, N_pad,                                                       \
-<<<<<<< HEAD
-        SPLIT_U_THR, g_ws.d_A_tail_h, g_ws.d_top_entries, g_ws.d_top_cnt,             \
-        g_ws.d_row_sum, g_ws.d_tail_frac, g_ws.d_drop_bound, g_ws.d_row_max,          \
-=======
         SPLIT_U_THR, g_ws.d_A_tail_h, g_ws.d_top_cols, g_ws.d_top_cnt,                \
         g_ws.d_row_sum, g_ws.d_drop_bound, g_ws.d_row_max,                            \
->>>>>>> 6d8ec9a (v13)
         &g_ws.d_attn_flags->top_ovf, cache_vec)
     const int use_big = (N > OPS_SMALL_N);
     if (g_ws.profile_attn) {
@@ -1058,19 +975,6 @@ static int launch_engine1_onepass_softmax(int bs, int N, int N_pad) {
 //   D_BUCKET == 0 (D_pad <= 64):  two 16-lane half-warps process 2 top entries concurrently.
 //   D_BUCKET == 1 (D_pad <= 128): 32-lane warp with 2-entry software-pipelined __ldg loads.
 //   D_BUCKET == 2 (D_pad <= 256): 32-lane warp with dual float4 registers u0/u1.
-<<<<<<< HEAD
-// Reads compact FP32 P_f32 (float4) + 8-byte uint2 top entries, accumulates in FP64,
-// runs per-row runtime guards strictly on lane 0, and fuses block-level max_energy +
-// finiteness into AttnFlagsOut so Engine 1 skips compute_attn_stats_kernel completely.
-template <int D_BUCKET>
-__global__ void sparse_u_top_f4_kernel(
-    const float* __restrict__ P_f32,
-    const float* __restrict__ U_tail,
-    const uint2* __restrict__ top_entries,
-    const uint32_t* __restrict__ top_cnt,
-    const double* __restrict__ row_sum,
-    const double* __restrict__ tail_frac,
-=======
 // Loads Q[r] once into FP64 registers, reuses P_f32 (float4) already loaded in registers
 // to compute exact FP64 dot products & exp(dot - sh_max) for every top entry (zero extra
 // P memory traffic, eliminating Volta HMMA truncation error!), accumulates U_top in FP64,
@@ -1083,7 +987,6 @@ __global__ void sparse_u_top_f4_kernel(
     const uint32_t* __restrict__ top_cols,
     const uint32_t* __restrict__ top_cnt,
     const double* __restrict__ tail_sum,
->>>>>>> 6d8ec9a (v13)
     const double* __restrict__ drop_bound,
     const float* __restrict__ row_max,
     double tail_scale,
@@ -1110,12 +1013,6 @@ __global__ void sparse_u_top_f4_kernel(
     if (r < bs) {
     const uint32_t cnt_true = top_cnt[r];
     const uint32_t cnt = min(cnt_true, static_cast<uint32_t>(MAX_TOP_PER_ROW));
-<<<<<<< HEAD
-    const uint2* my_top = top_entries + static_cast<size_t>(r) * MAX_TOP_PER_ROW;
-
-    double u0x = 0.0, u0y = 0.0, u0z = 0.0, u0w = 0.0;
-    double u1x = 0.0, u1y = 0.0, u1z = 0.0, u1w = 0.0;
-=======
     const uint32_t* my_top = top_cols + static_cast<size_t>(r) * MAX_TOP_PER_ROW;
     const double* qrow = Q + static_cast<size_t>(row0 + r) * D;
     const float rmx = row_max[r];
@@ -1125,19 +1022,10 @@ __global__ void sparse_u_top_f4_kernel(
     double u1x = 0.0, u1y = 0.0, u1z = 0.0, u1w = 0.0;
     double top_sum = 0.0;
     int bad_top = 0;
->>>>>>> 6d8ec9a (v13)
 
     if constexpr (D_BUCKET == 0) {
         const int lh = lane & 15;
         const int hi = lane >> 4;
-<<<<<<< HEAD
-        const bool has0 = (lh * 4 < D_pad);
-        for (uint32_t base = 0; base < cnt; base += 32) {
-            const uint32_t rem = min(32u, cnt - base);
-            const uint2 te = (static_cast<uint32_t>(lane) < rem) ? __ldg(my_top + base + lane) : make_uint2(0u, 0u);
-            const uint32_t mc = te.x;
-            const float mw = __uint_as_float(te.y);
-=======
         const int d0 = lh * 4;
         const bool has0 = (d0 < D_pad);
         const double q0x = (d0 + 0 < D) ? __ldg(qrow + d0 + 0) : 0.0;
@@ -1148,18 +1036,11 @@ __global__ void sparse_u_top_f4_kernel(
         for (uint32_t base = 0; base < cnt; base += 32) {
             const uint32_t rem = min(32u, cnt - base);
             const uint32_t mc = (static_cast<uint32_t>(lane) < rem) ? __ldg(my_top + base + lane) : 0u;
->>>>>>> 6d8ec9a (v13)
             #pragma unroll 2
             for (uint32_t k = 0; k < rem; k += 2) {
                 const bool active = (k + static_cast<uint32_t>(hi)) < rem;
                 const uint32_t sidx = active ? (k + static_cast<uint32_t>(hi)) : 0u;
                 const uint32_t col = __shfl_sync(0xffffffffu, mc, sidx);
-<<<<<<< HEAD
-                const double w = active ? static_cast<double>(__shfl_sync(0xffffffffu, mw, sidx)) : 0.0;
-                if (active && has0) {
-                    const float4 pv = __ldg(
-                        reinterpret_cast<const float4*>(P_f32 + static_cast<size_t>(col) * D_pad) + lh);
-=======
                 float4 pv = {0.0f, 0.0f, 0.0f, 0.0f};
                 double dot = 0.0;
                 if (active && has0) {
@@ -1185,7 +1066,6 @@ __global__ void sparse_u_top_f4_kernel(
                 }
                 const double w = __shfl_sync(0xffffffffu, w_mine, hi << 4);
                 if (active && has0) {
->>>>>>> 6d8ec9a (v13)
                     u0x = fma(w, static_cast<double>(pv.x), u0x);
                     u0y = fma(w, static_cast<double>(pv.y), u0y);
                     u0z = fma(w, static_cast<double>(pv.z), u0z);
@@ -1197,15 +1077,6 @@ __global__ void sparse_u_top_f4_kernel(
         u0y += __shfl_xor_sync(0xffffffffu, u0y, 16);
         u0z += __shfl_xor_sync(0xffffffffu, u0z, 16);
         u0w += __shfl_xor_sync(0xffffffffu, u0w, 16);
-<<<<<<< HEAD
-    } else if constexpr (D_BUCKET == 1) {
-        const bool has0 = (lane * 4 < D_pad);
-        for (uint32_t base = 0; base < cnt; base += 32) {
-            const uint32_t rem = min(32u, cnt - base);
-            const uint2 te = (static_cast<uint32_t>(lane) < rem) ? __ldg(my_top + base + lane) : make_uint2(0u, 0u);
-            const uint32_t mc = te.x;
-            const float mw = __uint_as_float(te.y);
-=======
         top_sum += __shfl_xor_sync(0xffffffffu, top_sum, 16);
         bad_top |= __shfl_xor_sync(0xffffffffu, bad_top, 16);
         top_sum = __shfl_sync(0xffffffffu, top_sum, 0);
@@ -1221,21 +1092,10 @@ __global__ void sparse_u_top_f4_kernel(
         for (uint32_t base = 0; base < cnt; base += 32) {
             const uint32_t rem = min(32u, cnt - base);
             const uint32_t mc = (static_cast<uint32_t>(lane) < rem) ? __ldg(my_top + base + lane) : 0u;
->>>>>>> 6d8ec9a (v13)
             uint32_t k = 0;
             #pragma unroll 2
             for (; k + 1 < rem; k += 2) {
                 const uint32_t col0 = __shfl_sync(0xffffffffu, mc, k);
-<<<<<<< HEAD
-                const double w0 = static_cast<double>(__shfl_sync(0xffffffffu, mw, k));
-                const uint32_t col1 = __shfl_sync(0xffffffffu, mc, k + 1);
-                const double w1 = static_cast<double>(__shfl_sync(0xffffffffu, mw, k + 1));
-                if (has0) {
-                    const float4 pv0 = __ldg(
-                        reinterpret_cast<const float4*>(P_f32 + static_cast<size_t>(col0) * D_pad) + lane);
-                    const float4 pv1 = __ldg(
-                        reinterpret_cast<const float4*>(P_f32 + static_cast<size_t>(col1) * D_pad) + lane);
-=======
                 const uint32_t col1 = __shfl_sync(0xffffffffu, mc, k + 1);
                 float4 pv0 = {0.0f, 0.0f, 0.0f, 0.0f};
                 float4 pv1 = {0.0f, 0.0f, 0.0f, 0.0f};
@@ -1267,7 +1127,6 @@ __global__ void sparse_u_top_f4_kernel(
                 const double w0 = __shfl_sync(0xffffffffu, w_mine, 0);
                 const double w1 = __shfl_sync(0xffffffffu, w_mine, 1);
                 if (has0) {
->>>>>>> 6d8ec9a (v13)
                     u0x = fma(w0, static_cast<double>(pv0.x), u0x);
                     u0y = fma(w0, static_cast<double>(pv0.y), u0y);
                     u0z = fma(w0, static_cast<double>(pv0.z), u0z);
@@ -1280,12 +1139,6 @@ __global__ void sparse_u_top_f4_kernel(
             }
             if (k < rem) {
                 const uint32_t col0 = __shfl_sync(0xffffffffu, mc, k);
-<<<<<<< HEAD
-                const double w0 = static_cast<double>(__shfl_sync(0xffffffffu, mw, k));
-                if (has0) {
-                    const float4 pv0 = __ldg(
-                        reinterpret_cast<const float4*>(P_f32 + static_cast<size_t>(col0) * D_pad) + lane);
-=======
                 float4 pv0 = {0.0f, 0.0f, 0.0f, 0.0f};
                 double dot0 = 0.0;
                 if (has0) {
@@ -1304,7 +1157,6 @@ __global__ void sparse_u_top_f4_kernel(
                 }
                 const double w0 = __shfl_sync(0xffffffffu, w_mine, 0);
                 if (has0) {
->>>>>>> 6d8ec9a (v13)
                     u0x = fma(w0, static_cast<double>(pv0.x), u0x);
                     u0y = fma(w0, static_cast<double>(pv0.y), u0y);
                     u0z = fma(w0, static_cast<double>(pv0.z), u0z);
@@ -1312,39 +1164,6 @@ __global__ void sparse_u_top_f4_kernel(
                 }
             }
         }
-<<<<<<< HEAD
-    } else {
-        const bool has0 = (lane * 4 < D_pad);
-        const bool has1 = ((lane + 32) * 4 < D_pad);
-        for (uint32_t base = 0; base < cnt; base += 32) {
-            const uint32_t rem = min(32u, cnt - base);
-            const uint2 te = (static_cast<uint32_t>(lane) < rem) ? __ldg(my_top + base + lane) : make_uint2(0u, 0u);
-            const uint32_t mc = te.x;
-            const float mw = __uint_as_float(te.y);
-            for (uint32_t k = 0; k < rem; ++k) {
-                const uint32_t col = __shfl_sync(0xffffffffu, mc, k);
-                const double w = static_cast<double>(__shfl_sync(0xffffffffu, mw, k));
-                const float4* p4 = reinterpret_cast<const float4*>(P_f32 + static_cast<size_t>(col) * D_pad);
-                if (has0) {
-                    const float4 pv = __ldg(p4 + lane);
-                    u0x = fma(w, static_cast<double>(pv.x), u0x);
-                    u0y = fma(w, static_cast<double>(pv.y), u0y);
-                    u0z = fma(w, static_cast<double>(pv.z), u0z);
-                    u0w = fma(w, static_cast<double>(pv.w), u0w);
-                }
-                if (has1) {
-                    const float4 pv = __ldg(p4 + lane + 32);
-                    u1x = fma(w, static_cast<double>(pv.x), u1x);
-                    u1y = fma(w, static_cast<double>(pv.y), u1y);
-                    u1z = fma(w, static_cast<double>(pv.z), u1z);
-                    u1w = fma(w, static_cast<double>(pv.w), u1w);
-                }
-            }
-        }
-    }
-
-    const double rs = row_sum[r];
-=======
         top_sum += __shfl_xor_sync(0xffffffffu, top_sum, 1);
         bad_top |= __shfl_xor_sync(0xffffffffu, bad_top, 1);
         top_sum = __shfl_sync(0xffffffffu, top_sum, 0);
@@ -1414,7 +1233,6 @@ __global__ void sparse_u_top_f4_kernel(
 
     const double ts = tail_sum[r];
     const double rs = top_sum + ts;
->>>>>>> 6d8ec9a (v13)
     const double inv_rs = (rs > 0.0) ? (1.0 / rs) : 0.0;
     const float4* ut4 = reinterpret_cast<const float4*>(U_tail + static_cast<size_t>(r) * D_pad);
     double acc = 0.0;
@@ -1457,12 +1275,7 @@ __global__ void sparse_u_top_f4_kernel(
             sm_emax[wid] = fabs(acc);
         }
         const bool top_trunc = (cnt_true > static_cast<uint32_t>(MAX_TOP_PER_ROW));
-<<<<<<< HEAD
-        const double tf = tail_frac[r];
-        const float rmx = row_max[r];
-=======
         const double tf = (rs > 0.0) ? (ts / rs) : 0.0;
->>>>>>> 6d8ec9a (v13)
         const double unorm = sqrt(fmax(acc, 0.0));
         const double rs_safe = (rs > 1e-300) ? rs : 1e-300;
         const double drop_frac = drop_bound[r] * (1.0 + score_fac) / rs_safe;
@@ -1475,11 +1288,7 @@ __global__ void sparse_u_top_f4_kernel(
         const bool bad_cancel = (unorm < 0.05 * max_p_norm && tf > 0.01) ||
                                 (acc < 1e-4 && max_p_norm > 0.1);
         const bool bad_state = !(rs > 0.0) || !isfinite(rs) || !isfinite(acc) || !isfinite(tf);
-<<<<<<< HEAD
-        if (bad_state || top_trunc || bad_drop || bad_tail || bad_sulp || bad_cancel) {
-=======
         if (bad_state || bad_top || top_trunc || bad_drop || bad_tail || bad_sulp || bad_cancel) {
->>>>>>> 6d8ec9a (v13)
             int pos = atomicAdd(&flags->flag_cnt, 1);
             if (pos < N_total) flag_idx[pos] = row0 + r;
         }
@@ -3069,16 +2878,9 @@ static int ensure_engine1_buffers(int N, int D) {
     if (ensure_dev(g_ws.d_S, g_ws.d_S_cap, strip_sn) != 0) return -1;
     if (ensure_dev(g_ws.d_A_tail_h, g_ws.d_A_tail_h_cap, strip_sn) != 0) return -1;
     if (ensure_dev(g_ws.d_U_tail, g_ws.d_U_tail_cap, static_cast<size_t>(B_strip) * D_pad) != 0) return -1;
-<<<<<<< HEAD
-    if (ensure_dev(g_ws.d_tail_frac, g_ws.d_tail_frac_cap, static_cast<size_t>(B_strip)) != 0) return -1;
-    if (ensure_dev(g_ws.d_drop_bound, g_ws.d_drop_bound_cap, static_cast<size_t>(B_strip)) != 0) return -1;
-    if (ensure_dev(g_ws.d_row_max, g_ws.d_row_max_cap, static_cast<size_t>(B_strip)) != 0) return -1;
-    if (ensure_dev(g_ws.d_top_entries, g_ws.d_top_entries_cap, static_cast<size_t>(B_strip) * MAX_TOP_PER_ROW) != 0) return -1;
-=======
     if (ensure_dev(g_ws.d_drop_bound, g_ws.d_drop_bound_cap, static_cast<size_t>(B_strip)) != 0) return -1;
     if (ensure_dev(g_ws.d_row_max, g_ws.d_row_max_cap, static_cast<size_t>(B_strip)) != 0) return -1;
     if (ensure_dev(g_ws.d_top_cols, g_ws.d_top_cols_cap, static_cast<size_t>(B_strip) * MAX_TOP_PER_ROW) != 0) return -1;
->>>>>>> 6d8ec9a (v13)
     if (ensure_dev(g_ws.d_top_cnt, g_ws.d_top_cnt_cap, static_cast<size_t>(B_strip)) != 0) return -1;
     if (ensure_dev(g_ws.d_row_sum, g_ws.d_row_sum_cap, static_cast<size_t>(B_strip)) != 0) return -1;
 
@@ -3682,37 +3484,22 @@ int finish_engine1_after_prep(
         const int sblocks = (bs + 7) / 8;
         if (D_pad <= 64) {
             sparse_u_top_f4_kernel<0><<<sblocks, 256, 0, g_ws.stream_attn>>>(
-<<<<<<< HEAD
-                g_ws.d_P_f32, g_ws.d_U_tail, g_ws.d_top_entries, g_ws.d_top_cnt,
-                g_ws.d_row_sum, g_ws.d_tail_frac, g_ws.d_drop_bound, g_ws.d_row_max,
-=======
                 g_ws.d_Q, g_ws.d_P_f32, g_ws.d_U_tail, g_ws.d_top_cols, g_ws.d_top_cnt,
                 g_ws.d_row_sum, g_ws.d_drop_bound, g_ws.d_row_max,
->>>>>>> 6d8ec9a (v13)
                 tail_scale, score_fac, st.max_p_norm,
                 g_ws.d_energy + row0, g_ws.d_flag_idx, g_ws.d_attn_flags,
                 row0, N, bs, D, D_pad);
         } else if (D_pad <= 128) {
             sparse_u_top_f4_kernel<1><<<sblocks, 256, 0, g_ws.stream_attn>>>(
-<<<<<<< HEAD
-                g_ws.d_P_f32, g_ws.d_U_tail, g_ws.d_top_entries, g_ws.d_top_cnt,
-                g_ws.d_row_sum, g_ws.d_tail_frac, g_ws.d_drop_bound, g_ws.d_row_max,
-=======
                 g_ws.d_Q, g_ws.d_P_f32, g_ws.d_U_tail, g_ws.d_top_cols, g_ws.d_top_cnt,
                 g_ws.d_row_sum, g_ws.d_drop_bound, g_ws.d_row_max,
->>>>>>> 6d8ec9a (v13)
                 tail_scale, score_fac, st.max_p_norm,
                 g_ws.d_energy + row0, g_ws.d_flag_idx, g_ws.d_attn_flags,
                 row0, N, bs, D, D_pad);
         } else {
             sparse_u_top_f4_kernel<2><<<sblocks, 256, 0, g_ws.stream_attn>>>(
-<<<<<<< HEAD
-                g_ws.d_P_f32, g_ws.d_U_tail, g_ws.d_top_entries, g_ws.d_top_cnt,
-                g_ws.d_row_sum, g_ws.d_tail_frac, g_ws.d_drop_bound, g_ws.d_row_max,
-=======
                 g_ws.d_Q, g_ws.d_P_f32, g_ws.d_U_tail, g_ws.d_top_cols, g_ws.d_top_cnt,
                 g_ws.d_row_sum, g_ws.d_drop_bound, g_ws.d_row_max,
->>>>>>> 6d8ec9a (v13)
                 tail_scale, score_fac, st.max_p_norm,
                 g_ws.d_energy + row0, g_ws.d_flag_idx, g_ws.d_attn_flags,
                 row0, N, bs, D, D_pad);

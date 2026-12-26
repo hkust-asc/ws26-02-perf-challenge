@@ -41,8 +41,6 @@ _SOLVE_LOCK = threading.Lock()
 _POOL_SLOTS = []
 _POOL_MAX_SLOTS = 4
 _POOL_MAX_ELEMS = 16_777_216  # 128 MiB per slot max (<= 512 MiB total)
-<<<<<<< HEAD
-=======
 _POOL_PREALLOC_SLOTS = 3
 _POOL_PREALLOC_ELEMS = 4_194_304  # 32 MiB/slot (96 MiB total, covers up to 2048x2048)
 
@@ -51,7 +49,6 @@ for _i in range(_POOL_PREALLOC_SLOTS):
     _slot[::512] = 0.0
     _POOL_SLOTS.append(_slot)
 del _i, _slot
->>>>>>> 6d8ec9a (v13)
 
 
 def _alloc_aligned_grid(n_grid, H, W):
