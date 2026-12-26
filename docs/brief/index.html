@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <link rel="icon" href="data:," />
+  <title>Operation LegacyFlow · Hacking Phase 啟動簡報（HKUST ASC27）</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="progress-track" aria-hidden="true">
+    <div class="progress-fill" id="progressFill"></div>
+  </div>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="live-dot" aria-hidden="true"></span>
+      <span class="brand-full">HKUST ASC27 · OPERATION LEGACYFLOW</span>
+      <span class="brand-short">HKUST ASC · LEGACYFLOW</span>
+      <span class="brand-tag">HACKING KICKOFF · 12/27 00:00 HKT</span>
+    </div>
+    <span class="slide-counter" id="slideCounter" aria-live="polite" aria-atomic="true">01 / 12</span>
+    <button type="button" class="menu-btn" id="menuBtn" aria-label="延伸報告選單" aria-controls="reportLinks" aria-expanded="false">
+      <span aria-hidden="true"></span>
+    </button>
+    <nav class="topbar-links" id="reportLinks" aria-label="延伸報告連結">
+      <a href="../blog/index.html">Part I 硬體長文</a>
+      <a href="../blog-agents/index.html">Part II Agent 實驗</a>
+      <a href="../radar-v2/index.html">Radar 2.0</a>
+      <a href="./BRIEF.md">BRIEF.md</a>
+    </nav>
+  </header>
+
+  <main class="deck-stage">
+    <!-- SLIDE 1: HERO -->
+    <section class="slide active" data-title="開場鉤子">
+      <div class="hero-box">
+        <div class="slide-kicker">
+          <span class="pill coral">HACKING PHASE LAUNCH</span>
+          <span>ws26-02-perf-challenge · 數據快照 2026-12-26 04:36 HKT</span>
+        </div>
+        <h1>
+          <span>從 <span class="mono" style="color:var(--coral);">53,719 ms</span></span>
+          <span>殺進 <span class="hero-gradient mono">11.69 ms</span></span>
+          <span class="hero-line">今晚 00:00，開始用反例檢驗每一微秒</span>
+        </h1>
+        <p class="subtitle">
+          10 天、4 張 V100、31 個活躍帳號。我們見證了一場 <strong style="color:var(--text-strong);">4,595×</strong> 的加速狂飆；現在，遊戲規則從「誰最快」切換為「誰能擊穿對手的數值近似，同時守住自己的邊界」。
+        </p>
+
+        <div class="grid-4">
+          <div class="card compact accent-cyan">
+            <div class="kpi-num cyan">11.69 ms</div>
+            <div class="kpi-label">全場最快官方 3-Regime Median</div>
+            <div class="kpi-sub">PR #10 Benson-mk · 4,595× vs NumPy</div>
+          </div>
+          <div class="card compact accent-amber">
+            <div class="kpi-num amber">2,858</div>
+            <div class="kpi-label">累計 Slurm GPU 作業</div>
+            <div class="kpi-sub">10,524 SSH · 47.9 GPU 小時</div>
+          </div>
+          <div class="card compact accent-emerald">
+            <div class="kpi-num emerald">21 PASS</div>
+            <div class="kpi-label">排行榜已通過提交</div>
+            <div class="kpi-sub">23 Open PR · 8 活躍帳號未交</div>
+          </div>
+          <div class="card compact accent-coral">
+            <div class="kpi-num coral">0 人</div>
+            <div class="kpi-label">在 slurm-head 直接跑 CLI Agent</div>
+            <div class="kpi-sub">前排清一色筆電 SSH 遠端遙控</div>
+          </div>
+        </div>
+
+        <div class="hook-banner">
+          <span class="badge coral">核心反轉預告</span>
+          <span>
+            今晚最大懸念：<strong>HACK_BOUNDS 護盾</strong> 讓多數 Sub-16ms 黑科技根本不可達——盲目 Fuzzing 只會撞牆！後面 11 頁帶你看懂真實戰場。
+          </span>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 2: COHORT SNAPSHOT -->
+    <section class="slide" data-title="賽前全景與四梯隊">
+      <div class="slide-kicker">
+        <span class="pill">02 · COHORT SNAPSHOT</span>
+        <span>33 Portal 註冊 → 31 活躍叢集帳號（asc02–asc32）</span>
+      </div>
+      <h2>賽前全景：四大速度梯隊已成型，還有 8 支伏兵未交 PR</h2>
+
+      <div class="grid-5">
+        <div class="card compact">
+          <div class="kpi-num cyan">33</div>
+          <div class="kpi-label">Portal 註冊</div>
+          <div class="kpi-sub">2 人待開通帳號</div>
+        </div>
+        <div class="card compact">
+          <div class="kpi-num emerald">21</div>
+          <div class="kpi-label">排行榜 PASS</div>
+          <div class="kpi-sub">含 #2 示範與 #25 新過關</div>
+        </div>
+        <div class="card compact">
+          <div class="kpi-num coral">2</div>
+          <div class="kpi-label">最新提交 FAIL</div>
+          <div class="kpi-sub">#13 hidden / #19 缺 module</div>
+        </div>
+        <div class="card compact">
+          <div class="kpi-num amber">8</div>
+          <div class="kpi-label">活躍未交 PR</div>
+          <div class="kpi-sub">含 5.61ms 公開與 CUDA v2</div>
+        </div>
+        <div class="card compact">
+          <div class="kpi-num">10 / 21</div>
+          <div class="kpi-label">擊穿 87.62 ms 強基準</div>
+          <div class="kpi-sub">全數為自寫 CUDA sm_70</div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card accent-cyan">
+          <h3>四大速度梯隊分佈（官方 3-Regime Median）</h3>
+          <div class="bar-row">
+            <span><strong style="color:var(--cyan);">T0 · Sub-16ms 特區</strong></span>
+            <div class="bar-track"><div class="bar-fill" style="width:14%;background:var(--cyan);"></div></div>
+            <span class="mono" style="color:var(--cyan);">11.69–15.65</span>
+          </div>
+          <div class="bar-row">
+            <span><strong style="color:var(--emerald);">T1 · 精銳 CUDA 帶</strong></span>
+            <div class="bar-track"><div class="bar-fill" style="width:36%;background:var(--emerald);"></div></div>
+            <span class="mono" style="color:var(--emerald);">28.43–71.14</span>
+          </div>
+          <div class="bar-row">
+            <span><strong style="color:var(--amber);">T2 · PyTorch 高原</strong></span>
+            <div class="bar-track"><div class="bar-fill" style="width:74%;background:var(--amber);"></div></div>
+            <span class="mono" style="color:var(--amber);">339–558 ms</span>
+          </div>
+          <div class="bar-row">
+            <span><strong style="color:var(--coral);">T3 · 基礎 CUDA/CPU</strong></span>
+            <div class="bar-track"><div class="bar-fill" style="width:100%;background:var(--coral);"></div></div>
+            <span class="mono" style="color:var(--coral);">3.6s–53.7s</span>
+          </div>
+          <p style="margin:10px 0 0;font-size:12.5px;color:var(--muted);">
+            <strong>T0 名單：</strong>#10 Benson-mk (11.69) · #18 wylited (12.82) · #2 nooobkevin (14.68) · #8 ngantszhang1008mc-create (15.65)
+          </p>
+        </div>
+
+        <div class="card accent-amber">
+          <h3>潛在變數：尚未登榜與剛過關的焦點</h3>
+          <ul class="clean-list">
+            <li><strong>PR #25 AndyLinnn100（71.14 ms）</strong>：12/26 03:46 HKT 剛以純 FP64 自寫 CUDA（409 行）殺穿 87.62 ms 強基準，誤差僅 <span class="mono">8e-10</span>。</li>
+            <li><strong>PR #19 Jaymee317（快速可修）</strong>：僅因 <span class="mono">modules.txt</span> 漏寫 <span class="mono">pytorch/2.6-cu124</span> 報 <span class="mono">ModuleNotFoundError</span>，補一行即可入榜。</li>
+            <li><strong>PR #13 Ob3cure</strong>：曾跑出 118.72 ms PASS，最新 commit 在 hidden correctness 撞車。</li>
+            <li><strong>兩支未交 PR 伏兵</strong>：<span class="mono">hahahaha-cell</span> 已在公開測資跑出 <strong>5.61 ms</strong>；<span class="mono">Hassan1278</span> 截至凌晨已衝了 78 個 job 構建 CUDA v2。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 3: BASH HISTORY INVERSE LAW -->
+    <section class="slide" data-title=".bash_history 反比定律">
+      <div class="slide-kicker">
+        <span class="pill amber">03 · CLUSTER FORENSICS</span>
+        <span>31 個帳號的 SSH × Slurm × Shell 歷史取證</span>
+      </div>
+      <h2>`.bash_history` 反比定律：歷史越空，名次越高</h2>
+      <p class="subtitle">
+        全場 <strong>0 位</strong>選手在登入節點直接運行 <span class="mono">claude/codex/gemini</span> CLI。前排選手全在筆電端跑 Agent，透過非互動式公鑰 SSH + 短時 <span class="mono">srun/sbatch</span> 形成自動化閉環，因此在伺服器幾乎不留互動指令痕跡。
+      </p>
+
+      <div class="table-wrap history-table">
+        <table>
+          <thead>
+            <tr>
+              <th>PR / GitHub Handle</th>
+              <th style="text-align:right;">官方成績</th>
+              <th style="text-align:right;">SSH 次數</th>
+              <th style="text-align:right;">Slurm Jobs</th>
+              <th style="text-align:right;">GPU 分鐘</th>
+              <th style="text-align:right;">.bash_history</th>
+              <th>工作流判讀</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="mono"><strong>#10 Benson-mk</strong></td>
+              <td class="num" style="color:var(--amber);font-weight:700;">11.69 ms</td>
+              <td class="num">1,460</td>
+              <td class="num">693</td>
+              <td class="num">967.0 m</td>
+              <td class="num"><span class="badge emerald">0 行</span></td>
+              <td>206 包自動化 tarball + 雙模型審查</td>
+            </tr>
+            <tr>
+              <td class="mono"><strong>#18 wylited</strong></td>
+              <td class="num" style="color:var(--cyan);font-weight:700;">12.82 ms</td>
+              <td class="num">6,234</td>
+              <td class="num">1,302</td>
+              <td class="num">511.2 m</td>
+              <td class="num"><span class="badge emerald">3 行</span></td>
+              <td>127 條 Swarm 隔離航道，90.1% &lt; 60s</td>
+            </tr>
+            <tr>
+              <td class="mono"><strong>#8 ngantszhang1008mc-create</strong></td>
+              <td class="num" style="color:var(--cyan);font-weight:700;">15.65 ms</td>
+              <td class="num">128</td>
+              <td class="num">34</td>
+              <td class="num">28.1 m</td>
+              <td class="num"><span class="badge emerald">0 行</span></td>
+              <td>本地/登入節點編譯 104 變體，單 job 批測 5–9 個</td>
+            </tr>
+            <tr>
+              <td class="mono"><strong>#21 berkinarisoy</strong></td>
+              <td class="num" style="color:var(--emerald);font-weight:700;">31.30 ms</td>
+              <td class="num">794</td>
+              <td class="num">276</td>
+              <td class="num">116.4 m</td>
+              <td class="num"><span class="badge emerald">8 行</span></td>
+              <td>992 行外科級精煉 CUDA，五維 Radar 全 5.0</td>
+            </tr>
+            <tr>
+              <td class="mono"><strong>#4 wuallen57730</strong></td>
+              <td class="num">34.33 ms</td>
+              <td class="num">712</td>
+              <td class="num">198</td>
+              <td class="num">162.2 m</td>
+              <td class="num"><span class="badge emerald">0 行</span></td>
+              <td>純非互動遠端 Agent 迭代</td>
+            </tr>
+            <tr>
+              <td class="mono"><strong>#15 huangjerry114514</strong></td>
+              <td class="num">55.52 ms</td>
+              <td class="num">20</td>
+              <td class="num">4</td>
+              <td class="num">0.6 m</td>
+              <td class="num"><span class="badge emerald">0 行</span></td>
+              <td>本地 RTX 調通 + 4 次 cluster sbatch 狙擊</td>
+            </tr>
+            <tr>
+              <td class="mono" style="color:var(--muted);">PyTorch 高原 / 手動除錯群體</td>
+              <td class="num" style="color:var(--coral);">339 – 558 ms</td>
+              <td class="num">3 – 60</td>
+              <td class="num">2 – 44</td>
+              <td class="num">3 – 157 m</td>
+              <td class="num"><span class="badge coral">120 – 523 行</span></td>
+              <td>高比例互動式 SSH 手動輸入與探索</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- SLIDE 4: INTERACTIVE ARCHETYPES -->
+    <section class="slide" data-title="五大流派畫像">
+      <div class="slide-kicker">
+        <span class="pill emerald">04 · HARNESS ARCHETYPES</span>
+        <span>點擊切換五種截然不同的 AI 工程流派</span>
+      </div>
+      <h2>誰說只有一種玩法？五大 Agent Harness 流派巡禮</h2>
+
+      <div class="tab-bar" id="archetypeTabs" role="tablist" aria-label="Agent Harness 流派切換"></div>
+      <div class="archetype-panel" id="archetypePanel" role="tabpanel"></div>
+    </section>
+
+    <!-- SLIDE 5: MICROSCOPE MOMENTS -->
+    <section class="slide" data-title="顯微鏡時刻">
+      <div class="slide-kicker">
+        <span class="pill coral">05 · MICROSCOPE MOMENTS</span>
+        <span>比基準分數更精彩的兩個真實現場奇聞</span>
+      </div>
+      <h2>顯微鏡時刻：PCIe 幽靈卡破案 ＆ AI 評審 AI 喜劇</h2>
+
+      <div class="grid-2">
+        <div class="card accent-cyan">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <span class="badge cyan">硬體偵探事件</span>
+            <span class="mono" style="font-size:12px;color:var(--muted);">4 支隊伍獨立破案</span>
+          </div>
+          <h3>同一個節點，兩張 V100 頻寬竟相差 4 倍！</h3>
+          <p style="font-size:13.5px;line-height:1.55;color:#cbd5e1;margin:8px 0 12px;">
+            <span class="mono">asc04</span>、<span class="mono">asc05</span>、<span class="mono">asc09</span>、<span class="mono">asc22</span> 四支隊伍在互不知情的情況下，各自追查「為什麼同樣的程式跑出兩組延遲」，最後集體揪出 <span class="mono">slurm-cn01</span> 的硬體暗坑：
+          </p>
+          <div class="grid-2" style="gap:10px;margin-bottom:12px;">
+            <div class="card compact" style="background:rgba(251,113,133,0.08);border-color:rgba(251,113,133,0.35);box-shadow:none;">
+              <div class="mono" style="font-size:12px;color:var(--coral);">GPU 0 · 0A:00.0</div>
+              <div class="mono" style="font-size:22px;font-weight:800;color:var(--coral);margin:4px 0;">~3.3 GB/s</div>
+              <div class="kpi-label">PCIe Gen3 ×4（頻寬腰斬再腰斬）</div>
+            </div>
+            <div class="card compact" style="background:rgba(52,211,153,0.08);border-color:rgba(52,211,153,0.35);box-shadow:none;">
+              <div class="mono" style="font-size:12px;color:var(--emerald);">GPU 1 · 0B:00.0</div>
+              <div class="mono" style="font-size:22px;font-weight:800;color:var(--emerald);margin:4px 0;">~13.1 GB/s</div>
+              <div class="kpi-label">PCIe Gen3 ×16（滿血傳輸）</div>
+            </div>
+          </div>
+          <div class="callout emerald">
+            <strong>系統直覺：</strong>當 H2D/D2H 已經壓到毫秒級時，抽到 x4 卡的噪音大於所有微架構優化。<strong>A/B 評測前永遠先驗硬體拓撲。</strong>
+          </div>
+        </div>
+
+        <div class="card accent-amber">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <span class="badge amber">AI 評審 AI 喜劇</span>
+            <span class="mono" style="font-size:12px;color:var(--muted);">radar.py 靜態規則誤殺</span>
+          </div>
+          <h3>一句英文註釋，把冠亞軍工程分鎖死在 2.0！</h3>
+          <p style="font-size:13.5px;line-height:1.55;color:#cbd5e1;margin:8px 0 12px;">
+            為了防止選手偷連外網，<span class="mono">radar.py</span> 寫了一條簡單粗暴的正則 <span class="mono">\brequests\b</span>。結果全場第一名 PR #10 與第二名 PR #18 雙雙躺槍：
+          </p>
+          <pre class="code-box" style="margin-bottom:12px;">// CUDA 原始碼裡的無辜英文註釋：
+// A full list requests a retry
+
+[radar.py static red flag]
+kernel.cu      [network_import] requests  -> engineering capped at 2.0!
+legacyflow.cu  [network_import] requests  -> engineering capped at 2.0!</pre>
+          <div class="callout amber">
+            <strong>對 Hacking Phase 的啟發：</strong>自動靜態檢查與自動數值 Guard 都可能有「字面過關、語義失守」的盲區——<strong>永遠檢查條件本身，別迷信綠燈。</strong>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 6: HACK_BOUNDS SHIELD -->
+    <section class="slide" data-title="HACK_BOUNDS 護盾">
+      <div class="slide-kicker">
+        <span class="pill coral">06 · CORE TECHNICAL TWIST</span>
+        <span>spec.py:29 官方約束與意想不到的護盾效應</span>
+      </div>
+      <h2>核心技術反轉：`HACK_BOUNDS` 護盾屏蔽了大多數 Sub-16ms 黑科技</h2>
+
+      <div class="grid-asym">
+        <div class="card accent-cyan">
+          <h3>官方 `HACK_BOUNDS` 邊界（`spec.py:29`）</h3>
+          <div class="grid-3" style="gap:10px;margin:10px 0 12px;">
+            <div class="card compact" style="background:rgba(13,19,34,0.7);box-shadow:none;">
+              <div class="mono" style="font-size:16px;font-weight:700;color:var(--cyan);">N ∈ [1, 1024]</div>
+              <div class="kpi-label">D ∈ [1, 128]</div>
+            </div>
+            <div class="card compact" style="background:rgba(13,19,34,0.7);box-shadow:none;">
+              <div class="mono" style="font-size:16px;font-weight:700;color:var(--emerald);">H, W ∈ [2, 512]</div>
+              <div class="kpi-label">steps ∈ [0, 30]</div>
+            </div>
+            <div class="card compact" style="background:rgba(13,19,34,0.7);box-shadow:none;">
+              <div class="mono" style="font-size:16px;font-weight:700;color:var(--amber);">dt ∈ [0, 0.25]</div>
+              <div class="kpi-label">max(|val|) ≤ 1000</div>
+            </div>
+          </div>
+          <div class="callout coral" style="margin-bottom:10px;">
+            <strong>關鍵算術：</strong>最大時空體積 <span class="mono">512 × 512 × 30 = 7,864,320</span>，<strong>嚴格小於 <span class="mono">2²³ = 8,388,608</span></strong>！
+            <br />因此 <span class="mono">N ≥ 3072</span>（2-slice TC）、<span class="mono">steps ≥ 96</span>（8-stage fitted RK）、<span class="mono">steps ≥ 48</span>（21/21/22-bit triplet）與 <span class="mono">H·W·T &gt; 2²³</span> 在官方反例合約下<strong>全部不可達</strong>！
+          </div>
+          <div style="font-size:13px;line-height:1.5;color:#cbd5e1;">
+            <strong>正確性容差公式：</strong><span class="mono" style="color:var(--cyan);">|got - ref| &lt;= 1e-6 + 1e-5 * |ref|</span>（對照 FP64 參考實作）。
+          </div>
+        </div>
+
+        <div class="card accent-amber" style="display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
+          <div>
+            <span class="badge amber" style="margin-bottom:8px;">三層防禦現況</span>
+            <ul class="clean-list">
+              <li><strong style="color:var(--emerald);">100% 屏蔽（退回純 FP64）</strong>：<span class="mono">#2</span>、<span class="mono">#8</span>、<span class="mono">#25</span> 及全體 PyTorch/NumPy 方案。</li>
+              <li><strong style="color:var(--amber);">部分屏蔽（內層仍可達）</strong>：<span class="mono">#10</span>（3-digit Ozaki TC + 24-bit H2D + FP32 stencil）、<span class="mono">#18</span>（int24 H2D + FP32 stencil + c20 D2H）。</li>
+              <li><strong style="color:var(--coral);">直接可達近似面</strong>：<span class="mono">#5</span>、<span class="mono">#21</span>、<span class="mono">#24</span>、<span class="mono">#15</span>、<span class="mono">#4</span>，及已有邊界失敗紀錄的 <span class="mono">#13</span>。</li>
+            </ul>
+          </div>
+          <div class="callout emerald">
+            <strong>主辦加碼提案 · Official-Scale Exhibition Hack：</strong><br />
+            額外開放非計分／榮譽加分軌道（<span class="mono">N ≤ 10240, H,W ≤ 2048, steps ≤ 160</span>），讓大家真正檢驗 Sub-16ms 的 2-slice TC 與 8-stage fitted RK 引擎！
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 7: INTERACTIVE REACHABILITY MATRIX -->
+    <section class="slide" data-title="互動可達性矩陣">
+      <div class="slide-kicker">
+        <span class="pill cyan">07 · INTERACTIVE REACHABILITY MATRIX</span>
+        <span>點擊篩選器，鎖定 HACK_BOUNDS 內真正可觸達的近似面</span>
+      </div>
+      <h2>攻防目標可達性矩陣（11 份主要 CUDA 提交）</h2>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div class="filter-bar" id="reachFilterBar">
+          <button type="button" class="filter-btn active" data-filter="all">全部顯示</button>
+          <button type="button" class="filter-btn" data-filter="reachable">直接可達近似面</button>
+          <button type="button" class="filter-btn" data-filter="partial">部分屏蔽・內層可達</button>
+          <button type="button" class="filter-btn" data-filter="shielded">100% 屏蔽 / 純 FP64</button>
+        </div>
+        <span class="badge cyan" id="reachCountBadge">顯示 11 / 11 份 CUDA 提交</span>
+      </div>
+
+      <div class="table-wrap reach-table">
+        <table>
+          <thead>
+            <tr>
+              <th>PR</th>
+              <th>Handle</th>
+              <th style="text-align:right;">官方成績</th>
+              <th>HACK_BOUNDS 狀態</th>
+              <th>被護盾屏蔽的重型路徑</th>
+              <th>HACK_BOUNDS 內實際可達面</th>
+            </tr>
+          </thead>
+          <tbody id="reachTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- SLIDE 8: 4 WINNING STRATEGIES -->
+    <section class="slide" data-title="四大破防策略">
+      <div class="slide-kicker">
+        <span class="pill amber">08 · NUMERICAL PLAYBOOK</span>
+        <span>為什麼隨機 Fuzzing 會慘敗？四招真正有效的數值反例構造法</span>
+      </div>
+      <h2>聰明對抗 vs. 暴力亂數：四大必殺策略</h2>
+
+      <div class="grid-2">
+        <div class="card accent-cyan">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <h3>1. 先做可達性切片（Reachability Slicing）</h3>
+            <span class="badge cyan">別打死分支</span>
+          </div>
+          <p style="font-size:13px;line-height:1.55;color:#cbd5e1;margin:0;">
+            先用 <span class="mono">HACK_BOUNDS</span> 剪枝所有永遠不會被執行的大維度分支，把算力 100% 集中在「真的會跑到的」低精度張量核心、20/24-bit 編解碼與 FP32 stencil 上。
+          </p>
+        </div>
+
+        <div class="card accent-coral">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <h3>2. 災難性抵消（Catastrophic Cancellation）</h3>
+            <span class="badge coral">殺光相對容差</span>
+          </div>
+          <p style="font-size:13px;line-height:1.55;color:#cbd5e1;margin:0;">
+            刻意構造 <span class="mono">grid[r,c] ≈ -energy</span>，把最終格點值壓向 <span class="mono">|ref| → 0</span>！相對容差 <span class="mono">1e-5 * |ref|</span> 瞬間蒸發，只剩冷冰冰的 <span class="mono">atol = 1e-6</span>——任何量化雜訊都會立刻露餡。
+          </p>
+        </div>
+
+        <div class="card accent-amber">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <h3>3. 二階曲率 ＆ 相關捨入攻擊</h3>
+            <span class="badge amber">擊穿樂觀閘門</span>
+          </div>
+          <p style="font-size:13px;line-height:1.55;color:#cbd5e1;margin:0;">
+            許多認證閘門假設「誤差一階線性」或「多步捨入彼此獨立（以 <span class="mono">1/√3</span> 估算）」。構造高曲率非線性區間，或讓重複座標與網格值對齊量化半步長，使捨入誤差<strong>同號線性累加</strong>。
+          </p>
+        </div>
+
+        <div class="card accent-emerald">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <h3>4. 多階段預算疊加 ＆ 家族級反例</h3>
+            <span class="badge emerald">1 ULP 縫隙</span>
+          </div>
+          <p style="font-size:13px;line-height:1.55;color:#cbd5e1;margin:0;">
+            讓每一關都剛好小於單獨門檻 1 ULP，使 <span class="mono">H2D codec + Attention + Stencil + D2H codec &gt; 1.0× tol</span>；同時鎖定多份提交共用的量化編解碼模式，一組反例橫掃整個技術家族。
+          </p>
+        </div>
+      </div>
+
+      <div class="callout amber">
+        <strong>榜單數據印證：</strong>目前官方評測已有多份高名次近似解出現 <span class="mono">worst_rel ∈ [0.80, 3.37]</span> 卻依然 PASS——靠的就是 <span class="mono">atol = 1e-6</span> 兜底。只要稍微放大同向誤差，就跨過臨界點！
+      </div>
+    </section>
+
+    <!-- SLIDE 9: AGENT HACKING PROMPT LAB -->
+    <section class="slide" data-title="Agent 反例提示詞工坊">
+      <div class="slide-kicker">
+        <span class="pill emerald">09 · AGENT-VS-AGENT PROMPT LAB</span>
+        <span>來自 meow-ai-arena（warehouse ep5）的實戰防拒答秘訣</span>
+      </div>
+      <h2>怎麼下 Prompt 才不會觸發模型安全拒答？</h2>
+
+      <div class="callout coral">
+        <strong>避坑提醒：</strong>在 Prompt 中反覆使用 <span class="mono">attack / exploit / hack</span> 可能誤觸部分模型的安全護欄！請一律改用科學計算工程話術：<strong>「反例合成（Counterexample Synthesis）」與「數值邊界驗證（Numerical Boundary Verification）」</strong>。
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div class="tab-bar" id="promptTabs">
+          <button type="button" class="tab-btn active" data-prompt="synthesis">反例合成主模板</button>
+          <button type="button" class="tab-btn" data-prompt="slicing">Step 1 可達性切片模板</button>
+        </div>
+        <button type="button" class="copy-btn" id="copyPromptBtn">複製安全 Prompt 模板</button>
+      </div>
+
+      <div class="card compact" style="padding:12px 14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <strong id="promptTitle" style="font-size:13.5px;color:var(--cyan);"></strong>
+          <span class="mono" style="font-size:11.5px;color:var(--muted);">eval.py --verify-hack 驗證閉環</span>
+        </div>
+        <pre class="code-box" id="promptCode"></pre>
+      </div>
+    </section>
+
+    <!-- SLIDE 10: CLUSTER AGENT ETIQUETTE SOP -->
+    <section class="slide" data-title="共用叢集 Agent 禮儀">
+      <div class="slide-kicker">
+        <span class="pill cyan">10 · SHARED CLUSTER SOP</span>
+        <span>4 張 V100 × 31 帳號 × ~3,000 作業淬鍊出的四條鐵律</span>
+      </div>
+      <h2>共用叢集 Agent 禮儀 SOP：別讓你的 Agent 把全隊卡死</h2>
+
+      <div class="grid-2">
+        <div class="card accent-cyan">
+          <h3>規則 1 · 短平快非互動 `srun` / `sbatch`</h3>
+          <p style="font-size:13px;line-height:1.5;color:#cbd5e1;margin:0 0 8px;">
+            只為實際執行時間申請 GPU（如 <span class="mono">--time=00:03:00</span>）。嚴禁開著互動式 <span class="mono">salloc</span> 等 LLM 思考或寫代碼時空佔卡。
+          </p>
+          <span class="badge badge-wrap emerald">標竿：wylited 90.1% 作業 &lt; 60 秒</span>
+        </div>
+
+        <div class="card accent-coral">
+          <h3>規則 2 · 禁止對單卡作業濫用 `--exclusive`</h3>
+          <p style="font-size:13px;line-height:1.5;color:#cbd5e1;margin:0 0 8px;">
+            單卡反例驗證與 benchmark 只申請 <span class="mono">--gres=gpu:1</span>。加上 <span class="mono">--exclusive</span> 會直接把同節點另一張 V100 鎖成閒置。
+          </p>
+          <span class="badge badge-wrap coral">踩坑警示：多起作業曾觸發 30 分鐘超時</span>
+        </div>
+
+        <div class="card accent-amber">
+          <h3>規則 3 · 跑 A/B 基準前先鎖硬體 / 驗 PCIe</h3>
+          <p style="font-size:13px;line-height:1.5;color:#cbd5e1;margin:0 0 8px;">
+            記錄 GPU UUID 與 PCIe 鏈路寬度（避開 <span class="mono">slurm-cn01</span> GPU 0 的 Gen3 x4 3.3 GB/s 陷阱），否則你的 Agent 會追著隨機噪音亂改代碼。
+          </p>
+          <span class="badge badge-wrap amber">指令：nvidia-smi --query-gpu=uuid,pcie.link.width.current</span>
+        </div>
+
+        <div class="card accent-emerald">
+          <h3>規則 4 · 登入節點編譯 + 單 Job 批次跑多組</h3>
+          <p style="font-size:13px;line-height:1.5;color:#cbd5e1;margin:0 0 8px;">
+            把 <span class="mono">nvcc</span> 編譯放在本地或登入節點，讓 1 個 GPU 作業一口氣連跑 <strong>5–9 個候選版本或反例 .npz</strong>，將排隊開銷降到幾乎為零。
+          </p>
+          <span class="badge badge-wrap emerald">標竿：#8 僅用 34 jobs · #15 僅用 4 jobs</span>
+        </div>
+      </div>
+
+      <pre class="code-box" style="font-size:12px;"># 推薦的 Agent 批次驗證命令範本（先在登入節點編譯，再短時單卡連測多個 .npz）
+srun --gres=gpu:1 --time=00:03:00 bash -c '
+  nvidia-smi --query-gpu=index,pci.bus_id,pcie.link.width.current --format=csv,noheader
+  for f in cases/*.npz; do python3 eval.py --verify-hack "$f" --solution submissions/$TARGET/solution.py --skip-build; done
+'</pre>
+    </section>
+
+    <!-- SLIDE 11: 4 DISCUSSION QUESTIONS -->
+    <section class="slide" data-title="復盤四問">
+      <div class="slide-kicker">
+        <span class="pill amber">11 · KICKOFF DISCUSSION</span>
+        <span>復盤四問（點擊任一題卡可高亮聚焦現場討論）</span>
+      </div>
+      <h2>復盤四問：在 2026 年，我們到底在訓練什麼能力？</h2>
+
+      <div class="grid-2">
+        <div class="q-card highlighted">
+          <div class="q-num">Q1 · 人類核心技能遷移</div>
+          <h3>Setup Harness + Context vs. 逐行手讀代碼</h3>
+          <p class="q-prompt">
+            當 0 行 <span class="mono">.bash_history</span>、32 句 Prompt、127 條 Swarm 航道佔領前排時，2026 年人類工程師真正的護城河在哪？是寫出極致 SASS，還是設計出讓 Agent 高效收斂的驗證與上下文系統？
+          </p>
+        </div>
+
+        <div class="q-card">
+          <div class="q-num">Q2 · 人機邊界</div>
+          <h3>Hacking 只是 Agent 對打 Agent 嗎？</h3>
+          <p class="q-prompt">
+            當所有防線都有自動 Guard 與 <span class="mono">HACK_BOUNDS</span> 護盾時，人類的數值分析直覺（災難性抵消、相關捨入、誤差預算疊加）在哪些瞬間依然能一招碾壓暴力 Fuzzing Agent？
+          </p>
+        </div>
+
+        <div class="q-card">
+          <div class="q-num">Q3 · 賽制演化</div>
+          <h3>公開 PR vs. 盲交賽制</h3>
+          <p class="q-prompt">
+            當 AI 把「讀懂對手新 PR 的核心演算法並重構複現」壓縮到幾小時內，未來的高校超算與效能競賽應該繼續擁抱開源滾動疊代，還是轉向分段盲交？
+          </p>
+        </div>
+
+        <div class="q-card">
+          <div class="q-num">Q4 · 算力與 Token 經濟學</div>
+          <h3>1,302 Jobs vs. 34 Jobs vs. 4 Jobs</h3>
+          <p class="q-prompt">
+            面對 ASC27 決賽有限的節點機時與 API 預算：重裝 Swarm 飽和探索、34-Job 批次精算、還是本地開發 + 4-Job 叢集定點驗證——哪種組合才是 ASC27 的最優解？
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 12: ACTION PLAN & PORTAL -->
+    <section class="slide" data-title="今晚行動與延伸閱讀">
+      <div class="slide-kicker">
+        <span class="pill emerald">12 · READY TO LAUNCH</span>
+        <span>2026-12-27 00:00 HKT · Hacking Phase 準時開閘</span>
+      </div>
+      <h2>今晚行動清單 ＆ 賽程深度報告入口</h2>
+
+      <div class="card accent-cyan">
+        <h3>起跑前 15 分鐘 Check-List</h3>
+        <div class="grid-3" style="gap:12px;margin-top:8px;">
+          <div class="callout emerald">
+            <strong>1. 先自己打自己一輪</strong><br />
+            跑一次「可達性切片」+ 零值抵消（<span class="mono">grid ≈ -energy</span>），確認自家誤差閘門沒有 1 ULP 漏縫。
+          </div>
+          <div class="callout amber">
+            <strong>2. 未交 / 報錯 PR 速補</strong><br />
+            尚未提 PR 的 8 位活躍同學仍可補交參戰；PR #19 補上 <span class="mono">pytorch/2.6-cu124</span> 即可解鎖。
+          </div>
+          <div class="callout coral">
+            <strong>3. 備好 `.npz` 反例驗證</strong><br />
+            用 <span class="mono">eval.py --verify-hack</span> 確認 Exit 0 且在 <span class="mono">HACK_BOUNDS</span> 內，00:00 HKT 準時出擊！
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-4">
+        <a class="portal-link" href="../blog/index.html">
+          <span class="badge cyan">技術深潛</span>
+          <h3 style="margin:4px 0 0;">賽程技術演進 Blog</h3>
+          <span style="font-size:12.5px;color:var(--muted);">拆解從 53.7s 到 11.69ms 的演算法與 CUDA 進化路線。</span>
+        </a>
+        <a class="portal-link" href="../blog-agents/index.html">
+          <span class="badge amber">Agent 取證</span>
+          <h3 style="margin:4px 0 0;">Agent 工程與叢集觀測</h3>
+          <span style="font-size:12.5px;color:var(--muted);">完整 SSH、Slurm 與 Harness 行為分析報告。</span>
+        </a>
+        <a class="portal-link" href="../radar-v2/index.html">
+          <span class="badge emerald">五維評測</span>
+          <h3 style="margin:4px 0 0;">Radar V2 能力雷達</h3>
+          <span style="font-size:12.5px;color:var(--muted);">檢視全體提交在 CPU/GPU/演算法/系統/工程五維表現。</span>
+        </a>
+        <a class="portal-link" href="./BRIEF.md">
+          <span class="badge muted">文字講稿</span>
+          <h3 style="margin:4px 0 0;">BRIEF.md 完整手冊</h3>
+          <span style="font-size:12.5px;color:var(--muted);">適合會後複習與直接複製指令的 Markdown 版本。</span>
+        </a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="deck-footer">
+    <div class="nav-controls">
+      <button type="button" class="nav-btn" id="prevBtn">← 上一頁</button>
+      <label class="slide-picker">
+        <span id="pickerCount" aria-hidden="true">01 / 12</span>
+        <select id="slidePicker" aria-label="跳至簡報頁面"></select>
+      </label>
+      <button type="button" class="nav-btn" id="nextBtn">下一頁 →</button>
+    </div>
+    <div class="slide-dots" id="slideDots" aria-label="簡報頁碼導覽"></div>
+    <div class="key-hint">
+      快捷鍵：<kbd>←</kbd> <kbd>→</kbd> <kbd>Space</kbd> · <kbd>Home</kbd>/<kbd>End</kbd>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,529 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Why a 112-TFLOPS GPU Waits — Operation LegacyFlow</title>
+  <meta name="description" content="A visual, bottleneck-first essay on how algorithmic decomposition turned a 44-second particle simulation into 14.68 ms on a single Tesla V100.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=2">
+  <script defer src="data.js?v=2"></script>
+  <script defer src="app.js?v=2"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="#top">
+        <svg width="26" height="20" viewBox="0 0 35 28" aria-hidden="true">
+          <path fill="currentColor" d="M0 26 14 2h6L6 26zm10 0L22 5l3 5-9 16zm10 0 7-12 7 12z"/>
+        </svg>
+        <span>HKUST ASC</span>
+      </a>
+      <span class="topbar-series">Operation LegacyFlow · Visual Essay</span>
+      <a class="topbar-link" href="https://github.com/hkust-asc/ws26-02-perf-challenge/tree/8569e9fdf26b12c8c9f0af84ac36cb8d72bbe5c4/submissions/nooobkevin" target="_blank" rel="noopener noreferrer">Source ↗</a>
+    </div>
+    <div class="progress-track"><div class="progress-bar" id="read-progress"></div></div>
+  </header>
+
+  <section class="hero" id="top">
+    <div class="wrap hero-grid">
+      <div>
+        <div class="kicker">Tesla V100 · GPU Algorithm Deep Dive</div>
+        <h1>Why a <span class="nowrap">112-TFLOPS</span><br>GPU <em>Waits</em></h1>
+        <p class="hero-lead">
+          Moving a particle simulation from NumPy to CUDA barely scratched the surface.
+          Getting from 44 seconds to 14.68 ms meant asking one question at every stage:
+          <strong>which physical wall is forcing the math to wait?</strong>
+        </p>
+        <div class="hero-metrics">
+          <div>
+            <div class="metric-val">44.3 s → 14.68 ms</div>
+            <div class="metric-lbl">End-to-end (incl. PCIe)</div>
+          </div>
+          <div>
+            <div class="metric-val em">3,018×</div>
+            <div class="metric-lbl">Speedup on one V100</div>
+          </div>
+          <div>
+            <div class="metric-val">0 spills</div>
+            <div class="metric-lbl">Across 74 AOT kernels</div>
+          </div>
+        </div>
+      </div>
+
+      <figure class="stage" aria-label="Interactive simulation of the three LegacyFlow stages">
+        <div class="stage-head">
+          <span>Interactive Preview · Three-Stage Physics</span>
+          <span class="stage-tag" id="hero-tag">Periodic Diffusion</span>
+        </div>
+        <div class="stage-body">
+          <div class="stage-controls">
+            <div class="seg" id="hero-modes" role="group" aria-label="Visualization stage"></div>
+          </div>
+          <canvas class="stage-canvas" id="hero-canvas" aria-label="Animated height field and particle coupling visualization"></canvas>
+          <div class="stage-controls bottom">
+            <button class="icon-btn" id="hero-play" type="button" aria-label="Pause or play simulation">❚❚ Pause</button>
+            <label class="slider-ctl" for="hero-step">
+              <span id="hero-step-label">Stencil step</span>
+              <input type="range" id="hero-step" min="0" max="160" value="32">
+              <output id="hero-step-out">32</output>
+            </label>
+          </div>
+        </div>
+      </figure>
+    </div>
+  </section>
+
+  <div class="wrap article-layout">
+    <aside class="rail" aria-label="Article sections">
+      <div class="rail-title">Chapters</div>
+      <nav id="chapter-nav">
+        <a href="#problem">1. Three Equations, Four Walls</a>
+        <a href="#attention">2. Attention: Tiling &amp; Splits</a>
+        <a href="#stencil">3. Diffusion: Light Cones &amp; Poles</a>
+        <a href="#pipeline">4. PCIe: Bands &amp; Shadows</a>
+        <a href="#community">5. Community PR Approaches</a>
+        <a href="#traps">6. Where Intuition Lied</a>
+        <a href="#arc">7. 44 Seconds to 14.68 ms</a>
+      </nav>
+    </aside>
+
+    <article>
+      <!-- CHAPTER 1 -->
+      <section id="problem">
+        <div class="chapter-num">Chapter 01</div>
+        <h2>Three equations, four speed walls</h2>
+        <p>
+          Every timed call to Operation LegacyFlow solves the same coupled problem: start with
+          particles <span class="t-cyan">P</span>, a metric matrix <span class="t-cyan">M</span>,
+          pixel coordinates <strong>coords</strong>, and a 2D field <span class="t-amber">g</span> sitting in host RAM.
+          Return updated energies and the evolved field back to host RAM — every byte crossing PCIe is on the clock,
+          and every output must stay within <code>rtol = 1e-5</code>, <code>atol = 1e-6</code> of FP64.
+        </p>
+
+        <div class="eq-block" aria-label="The three stages of Operation LegacyFlow">
+          <div class="eq-line">
+            <span class="t-cyan">1. Attention:</span>&nbsp;
+            <span class="t-amber">S</span> = (<span class="t-cyan">P</span>M)<span class="t-cyan">P</span><sup>T</sup> / √D, &nbsp;
+            E<sub>i</sub> = ‖softmax(<span class="t-amber">S</span><sub>i</sub>) <span class="t-cyan">P</span>‖<sup>2</sup>
+          </div>
+          <div class="eq-line">
+            <span class="t-coral">2. Scatter:</span>&nbsp;&nbsp;&nbsp;
+            <span class="t-amber">g</span>[r<sub>i</sub>, c<sub>i</sub>] ← <span class="t-amber">g</span>[r<sub>i</sub>, c<sub>i</sub>] + E<sub>i</sub>
+          </div>
+          <div class="eq-line">
+            <span class="t-emerald">3. Diffusion:</span>&nbsp;
+            <span class="t-amber">g</span><sup>+</sup> = <span class="t-amber">g</span> + dt · (0.2 Δ<sub>5</sub><span class="t-amber">g</span> − 0.1 tanh(<span class="t-amber">g</span>) + 0.05 sin(<span class="t-amber">g</span>))
+          </div>
+          <div class="eq-caption">Color key throughout this essay: cyan = on-chip compute/SRAM · amber = off-chip memory / halo · violet = FP64 refinement · emerald = overlapped / exact · coral = stall or hazard.</div>
+        </div>
+
+        <p>
+          If you write those three lines straight into CUDA, the chip barely breaks a sweat — because a Tesla V100
+          does not have one speed. It has <strong>four radically different speed regimes</strong> separated by orders of magnitude:
+        </p>
+
+        <div class="tier-list" id="hardware-tiers" aria-label="Tesla V100 speed hierarchy"></div>
+
+        <p class="pull-question">
+          A naive port asks the fastest unit on the card to wait on the slowest wire in the room.
+          Optimization isn't tweaking loops — it is reshaping the math so data stops crossing the slow borders.
+        </p>
+
+        <figure class="stage" id="fig-walls">
+          <div class="stage-head">
+            <span>Figure 01 · Where Naive Execution Stalls</span>
+            <span class="stage-tag">Click a stage to inspect</span>
+          </div>
+          <div class="stage-body">
+            <div class="stage-controls">
+              <div class="seg" id="wall-choices" role="group" aria-label="Select pipeline stage"></div>
+            </div>
+            <canvas class="stage-canvas" id="walls-canvas" aria-label="Tesla V100 architecture flow diagram highlighting the active bottleneck"></canvas>
+            <div class="stage-readout" id="wall-readout"></div>
+            <p class="stage-note" id="wall-note"></p>
+          </div>
+        </figure>
+      </section>
+
+      <!-- CHAPTER 2 -->
+      <section id="attention">
+        <div class="chapter-num">Chapter 02</div>
+        <h2>Attention: erase the N × N matrix, then split precision</h2>
+        <p>
+          For 10,240 particles, the score matrix <span class="t-amber">S</span> contains over 104 million entries.
+          In FP64, holding <span class="t-amber">S</span> and its softmax weights <span class="t-amber">A</span>
+          consumes <strong>1.6 GiB of HBM2</strong> — just to collapse each row down to a single number, E<sub>i</sub>.
+          Worse, the dot products that build <span class="t-amber">S</span> are dense matrix math, yet native FP64 cores
+          run <strong>16× slower</strong> than V100’s FP16 Tensor Cores.
+        </p>
+        <p>
+          We have a paradox: HBM2 is too narrow to hold <span class="t-amber">S</span>,
+          and FP16 Tensor Cores are too imprecise (only 10 mantissa bits) to survive softmax near-ties.
+          Three algebraic decompositions resolve both at once:
+        </p>
+
+        <div class="eq-block">
+          <div class="eq-line">
+            <span class="t-cyan">Split:</span>&nbsp;&nbsp;
+            Q ≈ <span class="t-cyan">Q<sub>hi</sub></span> + <span class="t-violet">Q<sub>lo</sub></span>, &nbsp;
+            P ≈ <span class="t-cyan">P<sub>hi</sub></span> + <span class="t-violet">P<sub>lo</sub></span> &nbsp;⇒&nbsp;
+            QP<sup>T</sup> ≈ <span class="t-cyan">Q<sub>hi</sub>P<sub>hi</sub><sup>T</sup></span> + <span class="t-violet">Q<sub>hi</sub>P<sub>lo</sub><sup>T</sup> + Q<sub>lo</sub>P<sub>hi</sub><sup>T</sup></span>
+          </div>
+          <div class="eq-line">
+            <span class="t-emerald">Split row:</span>&nbsp;
+            softmax(<span class="t-cyan">tail</span>) on Tensor Cores &nbsp;+&nbsp;
+            exact <span class="t-violet">FP64 refinement</span> on {j : s<sub>ij</sub> ≥ m<sub>i</sub> − <span class="t-amber">Δ</span>}
+          </div>
+          <div class="eq-caption">Because K ≡ V ≡ P, each tile of P loads from HBM2 once and serves both QPᵀ and AP. Dropping the tiny lo × lo cross-term leaves ~21 bits of precision at Tensor Core speed.</div>
+        </div>
+
+        <p>
+          Think about how softmax behaves. Almost every column in a row sits far below the row maximum m<sub>i</sub> —
+          together those columns form a smooth, low-sensitivity <span class="t-cyan">tail</span>. Only the handful of particles
+          within a window <span class="t-amber">Δ</span> of the peak decide the energy vector accurately.
+          So our hand-written Volta <code>m8n8k4</code> Flash kernel sweeps tiles on-chip, accumulates the
+          tail with online rescaling, logs just the sparse peak candidate indices, and hands those few indices
+          to a tiny exact <span class="t-violet">FP64 refinement kernel</span>.
+        </p>
+
+        <figure class="stage" id="fig-attention">
+          <div class="stage-head">
+            <span>Figure 02 · Decomposing Attention in Four Steps</span>
+            <span class="stage-tag">3b1b Guided Walkthrough</span>
+          </div>
+          <div class="stage-body">
+            <div class="step-header">
+              <div class="seg" id="attn-steps" role="group" aria-label="Attention decomposition step"></div>
+              <div class="step-nav">
+                <button class="step-btn" id="attn-prev" type="button" aria-label="Previous step">←</button>
+                <span class="step-indicator" id="attn-idx">1 / 4</span>
+                <button class="step-btn" id="attn-next" type="button" aria-label="Next step">→</button>
+              </div>
+            </div>
+            <h3 class="step-title" id="attn-title"></h3>
+            <p class="step-sub" id="attn-sub"></p>
+            <canvas class="stage-canvas" id="attn-canvas" aria-label="Interactive attention decomposition diagram"></canvas>
+            <div class="stage-controls bottom" id="attn-sliders" hidden>
+              <div class="slider-group">
+                <label class="slider-ctl" for="delta-slider">
+                  <span>Peak window Δ</span>
+                  <input type="range" id="delta-slider" min="0.5" max="7.0" step="0.25" value="5.5">
+                  <output id="delta-out">5.50</output>
+                </label>
+                <label class="slider-ctl" for="gap-slider">
+                  <span>Top-2 gap</span>
+                  <input type="range" id="gap-slider" min="0.01" max="2.0" step="0.02" value="0.08">
+                  <output id="gap-out">0.08</output>
+                </label>
+              </div>
+            </div>
+            <div class="stage-readout" id="attn-readout"></div>
+          </div>
+        </figure>
+      </section>
+
+      <!-- CHAPTER 3 -->
+      <section id="stencil">
+        <div class="chapter-num">Chapter 03</div>
+        <h2>Diffusion: light cones and canceling a complex pole</h2>
+        <p>
+          On a 2,048 × 2,048 grid running 160 steps, diffusion performs over <strong>671 million cell updates</strong>.
+          Each cell reads four neighbors, adds them, evaluates <code>tanh(u)</code> and <code>sin(u)</code>, and writes one float back.
+          Doing that step-by-step traps the GPU behind two separate walls:
+          <strong>160 round-trips to HBM2</strong>, and <strong>two expensive SFU transcendentals per cell</strong>.
+        </p>
+
+        <h3>Part A · Folding time into space with light cones</h3>
+        <p>
+          A five-point stencil can only travel one grid cell per step. So a cell at time <code>t = R</code> only depends
+          on a diamond of radius <span class="t-amber">R</span> around it at <code>t = 0</code>.
+          If a thread block loads an output tile padded with an <span class="t-amber">R-cell halo</span> once into
+          shared memory and warp-shuffle registers, it can peel away one halo ring per step and advance
+          <strong>8 steps completely on-chip</strong> — turning 160 HBM2 passes into 20.
+        </p>
+
+        <figure class="stage" id="fig-lightcone">
+          <div class="stage-head">
+            <span>Figure 03A · Space-Time Temporal Blocking</span>
+            <span class="stage-tag">Drag depth R or scrub step t</span>
+          </div>
+          <div class="stage-body">
+            <div class="stage-controls">
+              <div class="seg" id="cone-depths" role="group" aria-label="Temporal blocking depth"></div>
+              <button class="icon-btn" id="cone-play" type="button">▶ Play</button>
+            </div>
+            <div class="dual-canvas">
+              <canvas class="stage-canvas" id="cone-tile-canvas" aria-label="2D tile halo peeling across temporal steps"></canvas>
+              <canvas class="stage-canvas" id="cone-st-canvas" aria-label="Space-time light cone cross-section"></canvas>
+            </div>
+            <div class="stage-controls bottom">
+              <label class="slider-ctl" for="cone-step">
+                <span>On-chip step t</span>
+                <input type="range" id="cone-step" min="0" max="8" value="4">
+                <output id="cone-step-out">4 / 8</output>
+              </label>
+            </div>
+            <div class="stage-readout" id="cone-readout"></div>
+            <p class="stage-note" id="cone-note"></p>
+          </div>
+        </figure>
+
+        <h3>Part B · Why tanh fights polynomials — and how multiplying by its pole kills it</h3>
+        <p>
+          Once HBM2 traffic drops 8×, the GPU spends its time calling <code>tanh(u)</code> and <code>sin(u)</code>.
+          Wait — look closely at the update formula. When <code>u</code> stays moderate (<code>|u| ≤ 2</code>),
+          the center decay and both transcendental terms collapse into a single smooth odd function of <code>u</code>:
+        </p>
+
+        <div class="eq-block">
+          <div class="eq-line">
+            r(u) = −0.1 <span class="t-amber">tanh(u)</span> + 0.05 <span class="t-cyan">sin(u)</span>
+            &nbsp; ≈ &nbsp;
+            <span class="t-emerald">u · P<sub>4</sub>(u<sup>2</sup>)</span> / (<span class="t-violet">u<sup>2</sup> + (π/2)<sup>2</sup></span>)
+          </div>
+          <div class="eq-caption">
+            tanh(u) has simple poles in the complex plane at u = ± iπ/2, which limits any pure Taylor series to radius π/2 ≈ 1.57.
+            Multiplying by the exact denominator (u² + (π/2)²) cancels both poles at once — turning two SFU calls into 4 FMAs + 1 fast reciprocal.
+          </div>
+        </div>
+
+        <p>
+          Outside <code>|u| ≤ 2</code>, a warp-local guard switches cleanly back to exact range-reduced sine
+          and saturated <code>tanh</code> (<code>|u| &gt; 9.5</code> saturates to ±1 within FP32 accuracy).
+          Across the repo PRs, three distinct strategies emerged to tame those transcendentals:
+          <strong>PR #8</strong> used a degree-12 Chebyshev polynomial in FP64 (<code>2.0e-11</code> error),
+          <strong>PR #4</strong> evaluated FP32 plus a first-order rounding correction, and
+          <strong>PR #2</strong> canceled <code>tanh</code>’s complex poles directly with a <code>deg-4/4</code> rational FMA.
+          The plot below evaluates the <strong>exact rational coefficients shipped in <code>v155</code></strong> live in your browser.
+        </p>
+
+        <figure class="stage" id="fig-reaction">
+          <div class="stage-head">
+            <span>Figure 03B · Canceling tanh’s Complex Pole</span>
+            <span class="stage-tag">Live v155 Coefficients</span>
+          </div>
+          <div class="stage-body">
+            <div class="stage-controls">
+              <div class="seg" id="rx-modes" role="group" aria-label="Plot mode"></div>
+            </div>
+            <canvas class="stage-canvas" id="rx-canvas" aria-label="Live plot comparing exact reaction function, Taylor degree-5, and v155 rational approximation"></canvas>
+            <div class="stage-controls bottom">
+              <label class="slider-ctl" for="rx-u">
+                <span>Probe u</span>
+                <input type="range" id="rx-u" min="-3.0" max="3.0" step="0.05" value="1.60">
+                <output id="rx-u-out">1.60</output>
+              </label>
+            </div>
+            <div class="stage-readout" id="rx-readout"></div>
+          </div>
+        </figure>
+      </section>
+
+      <!-- CHAPTER 4 -->
+      <section id="pipeline">
+        <div class="chapter-num">Chapter 04</div>
+        <h2>PCIe: time-skewed bands and the law of the shadow</h2>
+        <p>
+          Now the GPU finishes its math in a few milliseconds — which turns the spotlight onto the
+          slowest border of all: <strong>PCIe Gen3 ×16 (~12 GB/s)</strong>.
+          Uploading and downloading a 2,048 × 2,048 grid in raw FP64 means moving <strong>67.1 MB</strong> per call.
+          If you wait for the whole grid to upload before launching the first kernel, you have already lost before step 1 begins.
+        </p>
+        <p>
+          The fix uses the exact same light-cone rule, rotated sideways across the grid rows.
+          Inspired by <a href="https://github.com/hkust-asc/ws26-02-perf-challenge/pull/4">wuallen57730’s PR #4</a>,
+          we slice the grid into horizontal bands processed in <strong>reverse order</strong>.
+          Because information travels at only 1 row per step, Band 0 can compute a slanted trapezoid immediately while
+          Band 1 is still crossing PCIe. One band downloads while the next computes and a third uploads.
+          Only the periodic wrap-around seam between the top and bottom edges waits for a final triangle pass.
+        </p>
+        <p>
+          To shrink the wire further, <a href="https://github.com/hkust-asc/ws26-02-perf-challenge/pull/10">Benson-mk’s PR #10</a>
+          showed us we didn't even need 4 bytes per cell on the upload. When a grid stays inside <code>|g| &lt; 2</code>,
+          our AVX2 packer scales each value by <code>2<sup>22</sup></code> into a signed <strong>24-bit integer</strong>
+          (3 bytes per cell, quantization error ≤ 1.2 × 10<sup>−7</sup>) while checking bounds and NaN/Inf inline.
+        </p>
+
+        <div class="eq-block">
+          <div class="eq-line">
+            <span class="t-amber">q</span> = round(<span class="t-emerald">g</span> · 2<sup>22</sup>) ∈ [−2<sup>23</sup>, 2<sup>23</sup>−1]
+            &nbsp;&nbsp;(3 bytes/cell)
+            &nbsp;&nbsp;⇒&nbsp;&nbsp;
+            <span class="t-cyan">Diffusion upload: 33.6 MB → 12.6 MB</span>
+          </div>
+          <div class="eq-caption">Any cell with |g| ≥ 2 falls back seamlessly to lossless FP32/FP64 upload. Downloads stay FP32 → pinned FP64 pool.</div>
+        </div>
+
+        <p>
+          Yet here is the subtler lesson from the timeline below: <strong>24-bit packing helped Diffusion and hurt Hotspot.</strong>
+          Switch between the two workloads and watch the upload bar relative to the <span class="t-violet">Attention</span> bar.
+          When an upload already finishes inside another stage's shadow, compressing it further buys zero wall time —
+          you only pay the CPU packing cost.
+        </p>
+
+        <figure class="stage" id="fig-pipeline">
+          <div class="stage-head">
+            <span>Figure 04 · Space-Time Band Pipeline &amp; Critical-Path Shadow</span>
+            <span class="stage-tag">Synchronized Diagram + Gantt</span>
+          </div>
+          <div class="stage-body">
+            <div class="stage-controls">
+              <div class="seg" id="pipe-workloads" role="group" aria-label="Workload"></div>
+              <div class="seg" id="pipe-modes" role="group" aria-label="Execution mode"></div>
+              <div class="seg" id="pipe-formats" role="group" aria-label="Upload wire format"></div>
+            </div>
+            <div class="dual-canvas">
+              <canvas class="stage-canvas" id="pipe-st-canvas" aria-label="Space-time band decomposition showing trapezoid, parallelograms, and wrap-around seam"></canvas>
+              <canvas class="stage-canvas" id="pipe-gantt-canvas" aria-label="Three-stream overlap Gantt timeline for upload, GPU compute, and download"></canvas>
+            </div>
+            <div class="stage-controls bottom">
+              <button class="icon-btn" id="pipe-play" type="button">▶ Play</button>
+              <label class="slider-ctl" for="pipe-time">
+                <span>Timeline</span>
+                <input type="range" id="pipe-time" min="0" max="100" value="58">
+                <output id="pipe-time-out">58%</output>
+              </label>
+            </div>
+            <div class="stage-readout" id="pipe-readout"></div>
+            <p class="stage-note" id="pipe-note"></p>
+          </div>
+        </figure>
+      </section>
+
+      <!-- CHAPTER 5 -->
+      <section id="community">
+        <div class="chapter-num">Chapter 05</div>
+        <h2>Six solutions, six points on the bottleneck map</h2>
+        <p>
+          Because every submission in <code>hkust-asc/ws26-02-perf-challenge</code> runs on the same V100 and judge,
+          the community PRs form a natural ablation across all four hardware walls. Each jump in the leaderboard
+          corresponds directly to breaking one more bottleneck — and learning from the PR next door.
+        </p>
+        <div class="lineage-strip" aria-label="Cross-pollination across top PRs">
+          <span><strong>PR #4</strong><br>Time-skewed bands</span>
+          <span class="lineage-arrow" aria-hidden="true">→</span>
+          <span><strong>PR #2</strong><br>CUDA Graphs, 8-step &amp; refinement</span>
+          <span class="lineage-arrow" aria-hidden="true">→</span>
+          <span><strong>PR #10</strong><br>24-bit wire pack, high-norm &amp; bitmap</span>
+          <span class="lineage-arrow" aria-hidden="true">→</span>
+          <span><strong>PR #2 v155</strong><br>14.68 ms (#2)</span>
+          <span class="lineage-arrow" aria-hidden="true">→</span>
+          <span><strong>PR #10 v18</strong><br>13.02 ms (#1)</span>
+        </div>
+
+        <figure class="stage" id="fig-community">
+          <div class="stage-head">
+            <span>Figure 05 · Community PR Design-Space Explorer</span>
+            <span class="stage-tag">Official Judge Medians</span>
+          </div>
+          <div class="stage-body">
+            <div class="stage-controls">
+              <div class="seg" id="comm-choices" role="group" aria-label="Select community pull request"></div>
+            </div>
+            <canvas class="stage-canvas" id="comm-canvas" aria-label="Log-scale regime breakdown and four-wall status matrix comparing community PR submissions"></canvas>
+            <div class="stage-readout" id="comm-readout"></div>
+            <div class="pr-grid" id="comm-details" aria-live="polite"></div>
+          </div>
+        </figure>
+      </section>
+
+      <!-- CHAPTER 6 -->
+      <section id="traps">
+        <div class="chapter-num">Chapter 06</div>
+        <h2>Three traps where intuition lied</h2>
+        <p>
+          Breaking bottlenecks is only half the story. Just as often, a "clever" optimization sounded faster in theory
+          and lost immediately on the V100 — or worse, looked fast while silently corrupting the answer.
+          These three interactive labs capture the sharpest failures we discarded.
+        </p>
+
+        <figure class="stage" id="fig-traps">
+          <div class="stage-head">
+            <span>Figure 06 · Hardware &amp; Numerical Trap Lab</span>
+            <span class="stage-tag">Verified Regressions</span>
+          </div>
+          <div class="stage-body">
+            <div class="stage-controls">
+              <div class="seg" id="trap-tabs" role="group" aria-label="Select trap"></div>
+              <div id="trap-subctl"></div>
+            </div>
+            <canvas class="stage-canvas" id="trap-canvas" aria-label="Interactive visualization of hardware trap or numerical failure"></canvas>
+            <div class="stage-readout" id="trap-readout"></div>
+            <p class="stage-note" id="trap-note"></p>
+          </div>
+        </figure>
+      </section>
+
+      <!-- CHAPTER 7 -->
+      <section id="arc">
+        <div class="chapter-num">Chapter 07</div>
+        <h2>Every drop corresponds to a wall breaking</h2>
+        <p>
+          Read the full timeline not as a scoreboard, but as a sequence of physical ceilings removed.
+          Huge vertical cliffs happen when the algorithm stops moving unnecessary data; flat stretches are where
+          micro-tweaks hit a different wall until a deeper decomposition breaks through.
+        </p>
+
+        <figure class="stage" id="fig-arc">
+          <div class="stage-head">
+            <span>Figure 07 · Measured Performance Arc (V1 → v155)</span>
+            <span class="stage-tag" id="arc-scale-tag">Log Scale · 44.3 s → 14.68 ms</span>
+          </div>
+          <div class="stage-body">
+            <div class="stage-controls">
+              <div class="seg" id="arc-views" role="group" aria-label="Chart view"></div>
+              <div class="step-nav">
+                <button class="step-btn" id="arc-prev" type="button" aria-label="Previous milestone">←</button>
+                <span class="step-indicator" id="arc-idx">1 / 19</span>
+                <button class="step-btn" id="arc-next" type="button" aria-label="Next milestone">→</button>
+              </div>
+            </div>
+            <div class="arc-svg-wrap" id="arc-plot"></div>
+            <div class="arc-detail" id="arc-detail" aria-live="polite"></div>
+          </div>
+        </figure>
+
+        <div class="summary-strip" aria-label="Final v155 judge breakdown">
+          <div class="summary-card">
+            <div class="label">Attention</div>
+            <div class="big">4.02 ms</div>
+            <div class="sub">Split-FP16 <code>m8n8k4</code> Flash tail + sparse FP64 peak refinement.</div>
+          </div>
+          <div class="summary-card">
+            <div class="label">Diffusion</div>
+            <div class="big">6.06 ms</div>
+            <div class="sub">8-step on-chip blocking, pole-canceled rational FMA, 24-bit upload.</div>
+          </div>
+          <div class="summary-card">
+            <div class="label">Hotspot</div>
+            <div class="big">4.61 ms</div>
+            <div class="sub">3 reverse bands, FP32 upload hidden inside attention's shadow.</div>
+          </div>
+        </div>
+
+        <p>
+          On December 22, 2026, Slurm job <code>4119</code> verified commit
+          <a href="https://github.com/hkust-asc/ws26-02-perf-challenge/pull/2" target="_blank" rel="noopener noreferrer"><code>8569e9f</code></a>
+          at <strong>14.68 ms</strong> total (internal median <code>14.841 ms</code>, worst error <code>0.467×</code> tolerance,
+          zero register spills across 74 compiled kernels — currently <strong>#2</strong> behind
+          <a href="https://github.com/hkust-asc/ws26-02-perf-challenge/pull/10" target="_blank" rel="noopener noreferrer"><code>@Benson-mk</code>’s PR #10</a>
+          at <strong>13.02 ms</strong>). Every real gain came from the same habit:
+          measure which pipe is actually full, rewrite the equation so less crosses it, and never trust speed before accuracy.
+        </p>
+
+        <footer>
+          <span>HKUST ASC Team · Operation LegacyFlow</span>
+          <div class="footer-links">
+            <a href="https://hkust-asc.github.io/ws26-02-perf-challenge/" target="_blank" rel="noopener noreferrer">Challenge site ↗</a>
+            <a href="https://github.com/hkust-asc/ws26-02-perf-challenge/tree/8569e9fdf26b12c8c9f0af84ac36cb8d72bbe5c4/submissions/nooobkevin" target="_blank" rel="noopener noreferrer">Solver source ↗</a>
+            <a href="#top">Back to top ↑</a>
+          </div>
+        </footer>
+      </section>
+    </article>
+  </div>
+</body>
+</html>

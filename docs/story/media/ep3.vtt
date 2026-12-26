@@ -1,0 +1,174 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:05.616
+Suppose one prompt beats ten pages of
+coaching. “Megacook. Make it 100x faster.”
+
+00:00:05.966 --> 00:00:10.478
+A harness checks each answer, times the
+survivors, and feeds results back.
+
+00:00:10.828 --> 00:00:13.911
+One PyTorch entry took 76 lines.
+
+00:00:13.911 --> 00:00:16.897
+Runner-up Benson-mk used 4,003.
+
+00:00:16.897 --> 00:00:24.796
+The winner, wylited, used 9,905 lines of
+CUDA and PTX to reach 10.78 milliseconds.
+
+00:00:25.146 --> 00:00:28.839
+Imagine reviewing that CUDA and PTX between
+experiments.
+
+00:00:28.839 --> 00:00:31.674
+If the agent outpaces you, what's your job?
+
+00:00:32.324 --> 00:00:36.327
+28 submissions qualified for the December
+27–28 Hacking Phase.
+
+00:00:36.327 --> 00:00:40.652
+How can we test the shortcuts that helped on
+those huge benchmarks?
+
+00:00:41.002 --> 00:00:43.174
+Start with legal counterexamples.
+
+00:00:43.174 --> 00:00:47.386
+Inside HACK_BOUNDS, PR #2 always falls back
+to double precision.
+
+00:00:47.736 --> 00:00:51.922
+PR #8 needs over eight million grid updates
+to trigger its shortcut.
+
+00:00:51.922 --> 00:00:54.384
+Even the biggest legal test falls short.
+
+00:00:54.734 --> 00:00:57.836
+An earlier hidden run caught a bug in PR
+#13.
+
+00:00:57.836 --> 00:01:01.213
+When N == D, two inputs shared one pinned
+buffer.
+
+00:01:01.213 --> 00:01:03.350
+The second overwrote the first.
+
+00:01:03.700 --> 00:01:06.904
+Keep both inputs alive in separate buffers.
+
+00:01:06.904 --> 00:01:12.268
+Ob3cure patched the bug before cutoff and
+passed at 118.72 milliseconds.
+
+00:01:12.618 --> 00:01:14.986
+That square input belongs in the test suite.
+
+00:01:14.986 --> 00:01:16.977
+Give one agent the job of optimizing,
+
+00:01:16.977 --> 00:01:19.722
+and another the job of challenging each
+assumption.
+
+00:01:20.372 --> 00:01:23.391
+The same Python code moves data four times
+faster.
+
+00:01:23.391 --> 00:01:25.988
+Did your agent discover a better algorithm?
+
+00:01:26.338 --> 00:01:29.771
+On our first node, one GPU had four PCIe
+lanes.
+
+00:01:29.771 --> 00:01:31.377
+The other had sixteen.
+
+00:01:31.377 --> 00:01:34.810
+Switching devices alone could explain the
+gain.
+
+00:01:35.160 --> 00:01:37.063
+Even our grader got fooled.
+
+00:01:37.063 --> 00:01:41.928
+It spotted “requests” in a C++ comment and
+reported a network import.
+
+00:01:42.278 --> 00:01:45.044
+That capped two engineering scores at 2.0.
+
+00:01:45.044 --> 00:01:48.008
+Before rewarding a speedup, check the
+wiring.
+
+00:01:48.008 --> 00:01:50.774
+Before trusting a penalty, read the match.
+
+00:01:51.424 --> 00:01:54.419
+From four V100s to the ASC preliminaries.
+
+00:01:54.419 --> 00:01:58.072
+Imagine a climate simulation across several
+nodes.
+
+00:01:58.422 --> 00:02:01.447
+Day one, pick a small, repeatable run under
+a minute.
+
+00:02:01.447 --> 00:02:05.670
+Compare every field against a trusted
+reference before accepting a timing.
+
+00:02:06.020 --> 00:02:08.928
+Pin processes near their GPUs and measure
+each link.
+
+00:02:08.928 --> 00:02:12.116
+How long should neighboring grids take to
+exchange edges?
+
+00:02:12.466 --> 00:02:14.858
+Give parallel experiments a fixed budget.
+
+00:02:14.858 --> 00:02:16.784
+Automatically revert regressions.
+
+00:02:16.784 --> 00:02:21.394
+Have a red-team agent try uneven partitions,
+where a whole row might disappear.
+
+00:02:22.044 --> 00:02:24.609
+From assembly to C to Python, each step
+changed
+
+00:02:24.609 --> 00:02:27.228
+what an engineer could express in a single
+line.
+
+00:02:27.578 --> 00:02:31.684
+With an agent harness, that line might
+launch a thousand experiments.
+
+00:02:31.684 --> 00:02:33.351
+You design the architecture.
+
+00:02:33.351 --> 00:02:34.898
+You choose the invariants.
+
+00:02:35.248 --> 00:02:37.806
+Scientific taste means asking if your tiny
+climate
+
+00:02:37.806 --> 00:02:40.672
+model still captures the storm you're trying
+to predict.
+
+00:02:41.022 --> 00:02:45.126
+Define the truth. Measure the silicon. Let
+the search begin.

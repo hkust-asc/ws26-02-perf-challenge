@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>31 Students, 4 V100s, and 1.88 Billion Tokens — Operation LegacyFlow</title>
+  <meta name="description" content="An empirical field study of what actually happens when you tell an HPC class: AI tools are encouraged.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=3">
+  <script defer src="data.js?v=1"></script>
+  <script defer src="app.js?v=3"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="#top">
+        <svg width="26" height="20" viewBox="0 0 35 28" aria-hidden="true">
+          <path fill="currentColor" d="M0 26 14 2h6L6 26zm10 0L22 5l3 5-9 16zm10 0 7-12 7 12z"/>
+        </svg>
+        <span>HKUST ASC</span>
+      </a>
+      <span class="topbar-series">Operation LegacyFlow · Part II · Field Study</span>
+      <nav class="topbar-nav" aria-label="Companion deliverables">
+        <a class="topbar-link" href="../blog/index.html">Part I: Hardware</a>
+        <a class="topbar-link" href="../brief/index.html">Hacking Brief</a>
+        <a class="topbar-link" href="../radar-v2/index.html">Radar 2.0</a>
+      </nav>
+      <button type="button" id="menu-open" class="menu-button" aria-label="Open navigation" aria-controls="menu-sheet" aria-expanded="false" aria-haspopup="dialog">≡</button>
+    </div>
+    <div class="progress-track"><div class="progress-bar" id="read-progress"></div></div>
+  </header>
+  <nav id="chapter-strip" aria-label="Jump to chapter"></nav>
+  <dialog id="menu-sheet" aria-label="Site navigation">
+    <div class="sheet-head">
+      <span>HKUST ASC</span>
+      <button type="button" class="menu-button" id="menu-close" aria-label="Close navigation" autofocus>×</button>
+    </div>
+    <nav aria-label="Companion deliverables" id="sheet-links"></nav>
+    <nav aria-label="Article chapters" id="sheet-chapters"></nav>
+  </dialog>
+
+  <section class="hero" id="top">
+    <div class="wrap hero-grid">
+      <div>
+        <div class="kicker">Part II · Empirical AI-HPC Field Study</div>
+        <h1>31 Students, <span class="nowrap">4 V100s,</span> and <em>1.88 Billion</em> Tokens</h1>
+        <p class="hero-lead">
+          An empirical field study of what actually happens when you tell an HPC class:
+          <strong>AI tools are encouraged.</strong> Across 2,858 Slurm jobs and 10,524 SSH sessions,
+          runtimes split across four orders of magnitude — from 53.7 seconds down to 11.69 milliseconds.
+        </p>
+        <div class="hero-metrics">
+          <div>
+            <div class="metric-val cyan">31</div>
+            <div class="metric-lbl">Active cluster accounts</div>
+          </div>
+          <div>
+            <div class="metric-val">2,858</div>
+            <div class="metric-lbl">Slurm jobs (47.9 GPU-hrs)</div>
+          </div>
+          <div>
+            <div class="metric-val amber">10,524</div>
+            <div class="metric-lbl">SSH sessions logged</div>
+          </div>
+          <div>
+            <div class="metric-val em">11.69 ms</div>
+            <div class="metric-lbl">Snapshot record (3,789×)</div>
+          </div>
+        </div>
+      </div>
+
+      <figure class="stage" aria-label="Interactive cohort speed cliff preview">
+        <div class="stage-head">
+          <span>Live Snapshot · Dec 26 04:36 HKT</span>
+          <span class="stage-tag" id="hero-tag">21 Graded PRs · Log Scale</span>
+        </div>
+        <div class="stage-body">
+          <div class="stage-controls">
+            <div class="seg" id="hero-view-btns" role="group" aria-label="Hero preview mode"></div>
+          </div>
+          <div class="hero-svg-wrap" id="hero-preview"></div>
+          <p class="stage-note" id="hero-note"></p>
+        </div>
+      </figure>
+    </div>
+  </section>
+
+  <div class="wrap article-layout">
+    <aside class="rail" aria-label="Article chapters">
+      <div class="rail-title">Chapters</div>
+      <nav id="chapter-nav">
+        <a href="#relay" data-title="Relay">1. 32 Prompts, 5 Models</a>
+        <a href="#swimlane" data-title="Swimlane">2. Inverse Law &amp; Swimlane</a>
+        <a href="#scatter" data-title="Scatter">3. Switchable-Axis Scatter</a>
+        <a href="#archetypes" data-title="Archetypes">4. Five Harness Archetypes</a>
+        <a href="#microscope" data-title="Microscope">5. Five Forensic Surprises</a>
+        <a href="#economics" data-title="Economics">6. Economics &amp; Open PRs</a>
+        <a href="#questions" data-title="Q&amp;A">7. Four Questions &amp; Conditions</a>
+      </nav>
+      <div class="rail-links">
+        <a href="../blog/index.html">← Part I: Hardware Essay</a>
+        <a href="../brief/index.html">→ Hacking Brief</a>
+        <a href="../radar-v2/index.html">→ Radar 2.0 Explorer</a>
+      </div>
+    </aside>
+
+    <article>
+      <!-- CHAPTER 1 -->
+      <section id="relay">
+        <div class="chapter-num">Chapter 01</div>
+        <h2>32 prompts, 5 models, 1.88 billion tokens</h2>
+        <p>
+          In <a href="../blog/index.html">Part I</a>, we traced the hardware physics that took Operation LegacyFlow
+          from 44.3 seconds in NumPy to 14.68 ms on a single Tesla V100. That essay answered <em>what the GPU did</em>.
+          This sister essay asks the human-and-agent question underneath: <strong>how did 31 contestants and a staff
+          reference actually drive AI agents on a shared four-GPU cluster?</strong>
+        </p>
+        <p>
+          Start with the staff reference itself (<code>nooobkevin</code>, PR #2). Getting from the initial
+          560.70 ms PyTorch port down to 14.68 ms took only <strong>32 human prompts</strong> — many shorter than
+          five words — relayed across <strong>five frontier models</strong> and <strong>1.88 billion tokens</strong>
+          of autonomous compile-verify-benchmark loops. Click any milestone below to inspect the exact short prompt
+          and what the loop discovered (or threw away).
+        </p>
+
+        <figure class="stage" id="fig-relay">
+          <div class="stage-head">
+            <span>Figure 01 · Staff 5-Model Relay Timeline (PR #2)</span>
+            <span class="stage-tag" id="relay-tag">560.7 ms → 14.68 ms</span>
+          </div>
+          <div class="stage-body">
+            <div class="stage-controls">
+              <div class="seg" id="relay-pills" role="group" aria-label="Select relay stage"></div>
+              <div class="step-nav">
+                <button class="step-btn" id="relay-prev" type="button" aria-label="Previous model stage">←</button>
+                <span class="step-indicator" id="relay-idx">1 / 6</span>
+                <button class="step-btn" id="relay-next" type="button" aria-label="Next model stage">→</button>
+              </div>
+            </div>
+            <div class="svg-frame" id="relay-svg"></div>
+            <div class="relay-detail" id="relay-detail" aria-live="polite"></div>
+          </div>
+        </figure>
+
+        <blockquote class="pull-question">
+          The wall separating 540 ms from 15 ms wasn't who knew CUDA by hand — it was who closed the execution loop.
+        </blockquote>
+
+        <p>
+          Notice the shape of the relay. The human didn't hand-type Volta <code>mma.sync.aligned.m8n8k4</code> PTX.
+          Instead, the human set concrete numerical targets, switched models whenever a branch stalled in a local
+          optimum, and insisted that every sub-16 ms candidate pass strict hidden-scale accuracy checks before
+          surviving — discarding three sub-16 ms builds (<code>v145</code>, <code>v150</code>, <code>v151</code>)
+          that looked fast on the stopwatch while missing tolerance on a single grid cell.
+        </p>
+      </section>
+
+      <!-- CHAPTER 2 -->
+      <section id="swimlane">
+        <div class="chapter-num">Chapter 02</div>
+        <h2>The <code>.bash_history</code> inverse law &amp; cluster swimlane</h2>
+        <p>
+          If closing the execution loop was the separator, how did the fastest students actually talk to the cluster?
+          We joined <code>sacct</code> job telemetry with <code>journalctl</code> SSH login logs and home-directory
+          <code>.bash_history</code> line counts across all 31 active accounts from December 19 to December 26 HKT.
+        </p>
+        <p>
+          The telemetry revealed an unmistakable signature: <strong>zero participants ran a CLI coding agent directly
+          on <code>slurm-head</code></strong>. Instead, the top tier ran agents locally on their laptops and treated
+          SSH as a non-interactive RPC pipe — pushing tarballs, firing <code>sbatch</code>/<code>srun</code> sweeps,
+          and pulling benchmark logs automatically. Explore the live hourly cluster timeline below.
+        </p>
+
+        <figure class="stage" id="fig-swimlane">
+          <div class="stage-head">
+            <span>Figure 02 · Hourly Cluster Swimlane (Dec 19–26 HKT)</span>
+            <span class="stage-tag" id="swim-tag">2,858 Jobs · 10,524 SSH</span>
+          </div>
+          <div class="stage-body">
+            <div class="stage-controls">
+              <div class="seg" id="swim-filter" role="group" aria-label="Filter cohort accounts"></div>
+              <div class="seg" id="swim-metric" role="group" aria-label="Select activity metric"></div>
+            </div>
+            <div class="swim-hint">← Swipe timeline →</div>
+            <div class="swimlane-scroll" id="swim-svg" tabindex="0" role="region" aria-label="Hourly cluster timeline"></div>
+            <div class="stage-readout" id="swim-readout"></div>
+            <p class="stage-note" id="swim-note"></p>
+          </div>
+        </figure>
+
+        <div class="inverse-law-card" id="inverse-law">
+          <div class="inverse-law-head">
+            <h3>The <code>.bash_history</code> Inverse Law</h3>
+            <span class="inverse-pill">SSH Automation vs. Interactive Typing</span>
+          </div>
+          <p style="margin-bottom: 14px; font-size: 14.5px;">
+            Interactive shell lines correlate <em>inversely</em> with final speed among student submissions.
+            Non-interactive <code>ssh user@host "cmd"</code> calls never write to <code>~/.bash_history</code> —
+            so the accounts hammering the cluster thousands of times left virtually empty history files, while
+            interactive debuggers accumulated 120–523 typed commands.
+          </p>
+          <div class="inverse-cols" id="inverse-cols"></div>
+        </div>
+      </section>
+
+      <!-- CHAPTER 3 -->
+      <section id="scatter">
+        <div class="chapter-num">Chapter 03</div>
+        <h2>What actually predicts speed?</h2>
+        <p>
+          It is tempting to assume that the fastest solvers simply burned the most cluster jobs or wrote the most
+          lines of CUDA. Swap the X-axis below across five real telemetry dimensions — <strong>Slurm Jobs</strong>,
+          <strong>SSH Logins</strong>, <strong>GPU Compute Minutes</strong>, <strong>Code Size (LOC)</strong>,
+          and <strong><code>.bash_history</code> Lines</strong> — against official median runtime on a log Y-axis.
+        </p>
+
+        <figure class="stage" id="fig-scatter">
+          <div class="stage-head">
+            <span>Figure 03 · Switchable-Axis Performance Scatter (21 Graded PRs)</span>
+            <span class="stage-tag" id="scatter-tag">X: Slurm Jobs · Y: Median ms (Log)</span>
+          </div>
+          <div class="stage-body">
+            <div class="stage-controls">
+              <div class="seg" id="scatter-axes" role="group" aria-label="Choose scatter plot X-axis"></div>
+            </div>
+            <div class="scatter-legend" id="scatter-legend" aria-label="Filter by archetype"></div>
+            <div class="svg-frame" id="scatter-svg"></div>
+            <div class="scatter-inspector" id="scatter-inspector" aria-live="polite"></div>
+            <p class="stage-note" id="scatter-axis-note"></p>
+          </div>
+        </figure>
+
+        <p>
+          Every axis tells a different part of the story. Raw Slurm volume separates the heavy swarm operators
+          (<code>wylited</code>, <code>Benson-mk</code>) from the PyTorch cluster — yet look closely at the
+          upper-left corner on the Jobs and GPU Minutes axes: <strong><code>ngantszhang1008mc-create</code> reached
+          15.65 ms in just 34 jobs (28.1 GPU-min)</strong>, and <strong><code>huangjerry114514</code> reached
+          55.52 ms in only 4 cluster jobs (0.58 GPU-min)</strong> by pre-verifying on a local RTX GPU. Brute force
+          was never the only path.
+        </p>
+      </section>
+
+      <!-- CHAPTER 4 -->
+      <section id="archetypes">
+        <div class="chapter-num">Chapter 04</div>
+        <h2>Five harness archetypes</h2>
+        <p>
+          Once you combine code structure with cluster telemetry, the 23 open PRs don't form a smooth spectrum — they
+          snap into <strong>five distinct human-agent harness archetypes</strong>. Select any archetype below to inspect
+          its members, telemetry signature, engineering anatomy, and hard ceiling.
+        </p>
+
+        <figure class="stage" id="fig-archetypes">
+          <div class="stage-head">
+            <span>Figure 04 · Cohort Harness Anatomy</span>
+            <span class="stage-tag" id="arch-tag">5 Observed Workflows</span>
+          </div>
+          <div class="stage-body">
+            <div class="stage-controls">
+              <div class="seg" id="arch-tabs" role="group" aria-label="Select harness archetype"></div>
+            </div>
+            <div id="arch-panel" aria-live="polite"></div>
+          </div>
+        </figure>
+
+        <p>
+          The sharpest lesson sits in Archetype 1. Seven graded submissions clustered tightly between
+          <strong>516.03 ms and 558.10 ms</strong>. Why did seven independent students stop at the exact same
+          plateau? Because <code>public_bench</code> runs on a <code>512×512</code> grid for 20 steps — finishing
+          in roughly <strong>5.5 ms</strong> in eager PyTorch. Without profiling at official hidden scale
+          (<code>2048×2048</code>, 160 steps), both human and AI saw "5.5 ms" and declared victory.
+        </p>
+      </section>
+
+      <!-- CHAPTER 5 -->
+      <section id="microscope">
+        <div class="chapter-num">Chapter 05</div>
+        <h2>Under the microscope: five forensic surprises</h2>
+        <p>
+          Aggregate plots hide the wildest real-world moments of an AI-assisted systems class. Open the five-tab
+          forensic blackboard below to examine the hardware quirk four teams uncovered independently, the static
+          regex comedy that docked #1 and #2, two one-line submission killers, why <code>HACK_BOUNDS</code> shielded
+          sub-16 ms fast paths, and the Law of the Shadow.
+        </p>
+
+        <figure class="stage" id="fig-microscope">
+          <div class="stage-head">
+            <span>Figure 05 · Forensic Surprise Microscope</span>
+            <span class="stage-tag" id="micro-tag">Tab 1 of 5 · PCIe Topology</span>
+          </div>
+          <div class="stage-body">
+            <div class="stage-controls">
+              <div class="seg" id="micro-tabs" role="group" aria-label="Select forensic case"></div>
+            </div>
+            <div id="micro-stage" aria-live="polite"></div>
+          </div>
+        </figure>
+      </section>
+
+      <!-- CHAPTER 6 -->
+      <section id="economics">
+        <div class="chapter-num">Chapter 06</div>
+        <h2>Compute economics, open PRs, and shared-cluster etiquette</h2>
+        <p>
+          Running an autonomous agent against real GPUs turns performance engineering into an economics problem:
+          how many Slurm jobs, GPU-minutes, and LLM tokens does each millisecond of speedup cost? Choose a sort order below to re-rank the top CUDA submissions by speed, job efficiency, GPU-minutes, or code compactness.
+        </p>
+
+        <figure class="stage" id="fig-economics">
+          <div class="stage-head">
+            <span>Figure 06 · Compute &amp; Code Efficiency Matrix (Top 10 CUDA)</span>
+            <span class="stage-tag" id="econ-tag">Sorted by Official Median ms</span>
+          </div>
+          <div class="stage-body">
+            <div class="econ-controls">
+              <label for="econ-sort">Sort by</label>
+              <select id="econ-sort"></select>
+              <button type="button" class="step-btn" id="econ-direction"></button>
+            </div>
+            <div class="econ-table-wrap" id="econ-table-wrap"></div>
+            <p class="stage-note">
+              <strong>Leverage vs. Volume:</strong> <code>ngantszhang1008mc-create</code> reached 15.65 ms in 34 jobs
+              (28.1 GPU-min) by compiling 104 variants in batched sweeps; <code>huangjerry114514</code> used just
+              0.58 cluster GPU-minutes by iterating locally on an RTX card; <code>berkinarisoy</code> packed a
+              31.30 ms SASS-tuned solver into 992 LOC. At the opposite extreme, heavy automated loops
+              (<code>wylited</code> 1,302 jobs; <code>Benson-mk</code> 693 jobs; <code>nooobkevin</code> 1.88B tokens)
+              squeezed out the final 3–4 milliseconds near the V100 physical floor.
+            </p>
+          </div>
+        </figure>
+
+        <h3>The open-PR knowledge spillover dilemma</h3>
+        <p>
+          Because Operation LegacyFlow ran on public GitHub Pull Requests, every architectural leap became public
+          reading the moment it passed the judge. In particular, <code>Benson-mk</code> published an unusually clear
+          48 KB <code>REVIEW.md</code> alongside PR #10 explaining high-norm key ordering, bitmap peak refinement,
+          and PCIe wire packing. Within 48 hours, the top of the leaderboard transformed:
+        </p>
+
+        <ol class="spillover-list" id="spillover-list"></ol>
+
+        <p>
+          Read neutrally, this is both the dream and the dilemma of open-source teaching. Students genuinely learned
+          advanced Volta techniques faster by studying live peer PRs than any lecture slide could deliver — yet
+          when coding agents can synthesize a public architecture in hours, instructors must decide whether a
+          challenge grades <em>first discovery</em>, <em>faithful engineering synthesis</em>, or both separately.
+        </p>
+
+        <h3>Four rules of shared-cluster agent etiquette</h3>
+        <p>
+          How did 4 shared V100s survive 2,858 Slurm jobs — including 1,302 from a single automated harness — without
+          starving the rest of the class? Four operational norms kept queues moving:
+        </p>
+
+        <div class="etiquette-grid">
+          <div class="etiquette-card">
+            <div class="etiquette-num">Rule 01 · Short Non-Interactive Jobs</div>
+            <h4>Batch and exit, never camp</h4>
+            <p>
+              Over 90% of jobs from <code>wylited</code> (90.1%) and <code>berkinarisoy</code> (90.6%) finished in
+              under 60 seconds, releasing the V100 immediately instead of holding idle interactive <code>srun --pty</code>
+              allocations while an LLM thought.
+            </p>
+          </div>
+          <div class="etiquette-card">
+            <div class="etiquette-num">Rule 02 · Local Pre-Verification</div>
+            <h4>Compile &amp; smoke-test off-cluster first</h4>
+            <p>
+              Checking syntax, shape contracts, and local CPU/RTX or Apple Silicon sanity before submitting to Slurm
+              cut wasted GPU queue time dramatically (exemplified by <code>huangjerry114514</code>'s 0.58 GPU-min total).
+            </p>
+          </div>
+          <div class="etiquette-card">
+            <div class="etiquette-num">Rule 03 · Concurrency Guards</div>
+            <h4>Serialize uploads and lock builds</h4>
+            <p>
+              Using <code>flock</code> (56 of <code>nooobkevin</code>'s 95 jobs) and hard per-job wall-time limits
+              prevented runaway subagents from clobbering shared <code>.so</code> binaries or hanging a GPU forever.
+            </p>
+          </div>
+          <div class="etiquette-card">
+            <div class="etiquette-num">Rule 04 · Topology Awareness</div>
+            <h4>Respect hardware heterogeneity</h4>
+            <p>
+              Measuring link bandwidth instead of blindly retrying until landing on GPU 1 (<code>0B:00.0</code>) avoided
+              pointless reschedule storms while keeping benchmark measurements honest.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- CHAPTER 7 -->
+      <section id="questions">
+        <div class="chapter-num">Chapter 07</div>
+        <h2>Four open questions (復盤四問) &amp; conditions</h2>
+        <p>
+          An empirical field study shouldn't pretend the story is settled. Operation LegacyFlow leaves four sharp
+          questions for anyone designing HPC benchmarks, coding courses, or AI-assisted engineering workflows. Click
+          each card to open our reflection.
+        </p>
+
+        <div class="q-grid" id="q-grid"></div>
+
+        <div class="conditions-box" id="conditions">
+          <div class="conditions-head">
+            <h3>CONDITIONS · Data Sources &amp; Methodology</h3>
+            <span class="conditions-ts">Snapshot: 2026-12-26 04:36 HKT (2026-12-25T20:36:15Z)</span>
+          </div>
+          <ul class="conditions-list">
+            <li>
+              <strong>Primary datasets:</strong> Joined snapshot from <code>asc-portal</code> (33 registered users,
+              31 provisioned active cluster accounts), <code>asc-judge</code> (24 tracked PRs, 23 open, 39 official
+              judge runs, 23 two-stage Radar reviews), Slurm <code>sacct</code> accounting (2,858 jobs, 47.9 GPU-hours),
+              and <code>journalctl</code> SSH session logs (10,524 logins) plus home-directory <code>.bash_history</code>
+              line counts.
+            </li>
+            <li>
+              <strong>Timing cutoff caveat:</strong> All official timings reflect the December 26, 2026 04:36 HKT
+              snapshot captured ahead of the December 27 00:00 HKT final submission deadline; late commits pushed
+              after snapshot capture are not reflected here.
+            </li>
+            <li>
+              <strong>SSH &amp; token telemetry caveats:</strong> SSH login totals include automated non-interactive
+              <code>rsync</code>, tarball push, and job-status polling connections. Exact token spend (1.88B tokens)
+              was recorded only for the staff reference relay (<code>nooobkevin</code>); student local-laptop token
+              usage was neither logged nor collected.
+            </li>
+            <li>
+              <strong>Privacy &amp; attribution:</strong> Consistent with public-facing publication standards, this
+              essay uses public GitHub handles and cluster account IDs only — omitting student legal names, email
+              addresses, IP addresses, and unverified authorship speculation.
+            </li>
+          </ul>
+        </div>
+
+        <footer>
+          <span>HKUST ASC Team · Operation LegacyFlow · Part II</span>
+          <div class="footer-links">
+            <a href="../blog/index.html">Part I: Hardware Essay</a>
+            <a href="../brief/index.html">Hacking Brief</a>
+            <a href="../radar-v2/index.html">Radar 2.0 Explorer</a>
+            <a href="#top">Back to top ↑</a>
+          </div>
+        </footer>
+      </section>
+    </article>
+  </div>
+</body>
+</html>

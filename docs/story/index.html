@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Operation LegacyFlow — Why a 112-TFLOPS GPU Waits</title>
+  <meta name="description" content="Follow a 44-second simulation down to 10.78 milliseconds (4,109×). Watch the deep dives, quick cuts and finale preview, or explore three interactive labs.">
+  <link rel="icon" href="data:,">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;family=Newsreader:ital,opsz,wght@0,60,400;0,60,500;1,60,400&amp;display=swap">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="data.js"></script>
+  <script defer src="app.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+</head>
+<body id="top">
+  <header>
+    <div class="mast">
+      <a href="#top" class="brand">
+        <svg viewBox="0 0 36 30" width="36" height="30" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true">
+          <path d="M1 10C16 10 20 2 35 2M1 15C16 15 20 7 35 7M1 20C16 20 20 12 35 12M1 25C16 25 20 17 35 17M1 29C16 29 20 22 35 22"/>
+        </svg>
+        Operation LegacyFlow
+      </a>
+      <nav class="jump" aria-label="Jump to an act">
+        <a href="#silicon">I. Silicon</a>
+        <a href="#harness">II. Harness</a>
+        <a href="#humans">III. Humans</a>
+        <a href="#playbook">IV. ASC Playbook</a>
+      </nav>
+      <details id="links">
+        <summary>Links</summary>
+        <nav aria-label="Companion pages">
+          <a href="../">Leaderboard</a>
+          <a href="../brief/">Hacking Brief</a>
+          <a href="../radar-v2/">Radar 2.0</a>
+          <a href="../blog/">Part I Archive</a>
+          <a href="../blog-agents/">Part II Archive</a>
+        </nav>
+      </details>
+    </div>
+  </header>
+
+  <main>
+    <div class="hero">
+      <div class="times">
+        <div class="editions" role="group" aria-label="Edition for episodes 1 and 2">
+          <button data-edition="full" aria-pressed="true">Full Deep Dive</button>
+          <button data-edition="quick" aria-pressed="false">Quick Cut</button>
+        </div>
+        <a href="#ep1" aria-label="Watch from episode 1"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="none" stroke="currentColor"/><path d="M6 4.5L12 8L6 11.5Z" fill="currentColor"/></svg><output id="total">30:16</output></a>
+        <a href="#pipeline"><i>or</i> Skim in 4 min <span aria-hidden="true">↓</span></a>
+      </div>
+      <h1>Why a 112-TFLOPS GPU Waits —<br> <em>and What Happens When You<br> Hand It to an Agent</em></h1>
+      <p>33 cluster accounts shared four V100s and cut one simulation from <strong>44.3 s → 550 ms → 10.78 ms (4,109×).</strong> Across 28 qualified solvers, our own run used 1.88 billion tokens — yet one prompt could set the whole search in motion.</p>
+      <div class="films">
+        <a href="#ep1">
+          <span class="still"><img src="media/ep1_full_poster.jpg" alt=""><time>14:05</time></span>
+          <span><small>01 / Silicon · <span>12 chapters</span></small>Why a 112-TFLOPS GPU Waits</span>
+        </a>
+        <a href="#ep2">
+          <span class="still"><img src="media/ep2_full_poster.jpg" alt=""><time>13:25</time></span>
+          <span><small>02 / Harness · <span>12 chapters</span></small>The .bash_history Inverse Law</span>
+        </a>
+        <a href="#ep3">
+          <span class="still"><img src="media/ep3_poster.jpg" alt=""><time>2:46</time></span>
+          <span><small>03 / Humans · Preview Cut</small>When One Prompt Beats the Playbook<span class="finale">Full finale after Dec 27–28 Hacking</span></span>
+        </a>
+      </div>
+    </div>
+
+    <section id="silicon">
+      <div class="intro">
+        <small>Act I &nbsp; / &nbsp; Silicon &amp; math</small>
+        <h2>Why a <span>112-TFLOPS</span> GPU Waits</h2>
+        <p>How can a processor do 112 trillion operations a second and still spend so much time waiting for a grid to arrive?</p>
+      </div>
+      <div class="theater">
+        <div class="film-bar"></div>
+        <video id="ep1" controls playsinline preload="metadata" poster="media/ep1_full_poster.jpg" src="media/ep1_full.mp4" aria-label="Why a 112-TFLOPS GPU Waits">
+          <track kind="subtitles" srclang="en" label="English" src="media/ep1_full.vtt" default>
+        </video>
+      </div>
+      <div class="copy" id="pipeline">
+        <h3>Follow one particle</h3>
+        <p>About 70 lines of Python put three common workloads in each other’s way. A particle compares itself with every other particle, pours energy into a cell, then sets off a ripple across the grid.</p>
+        <div class="equations">
+          <p><b>Dense attention.</b> Each row of <i>P</i> describes one particle with <i>D</i> features. The metric <i>M</i> scores pairs. Softmax turns each row of scores into weights for a weighted average.</p>
+          <div class="math" data-math="S=\frac{PMP^\top}{\sqrt D},\quad U=\operatorname{softmax}(S)P">S = PMPᵀ / √D, &nbsp; U = softmax(S)P</div>
+          <p><b>Irregular scatter-add.</b> The squared length of that average gives each particle its energy. In Hotspot, 8,192 particles share six cells. Every deposit counts.</p>
+          <div class="math" data-math="g_c \gets g_c+\sum_{i:\,c_i=c}\lVert U_i\rVert^2">g<sub>c</sub> ← g<sub>c</sub> + ∑<sub>i at c</sub> ‖U<sub>i</sub>‖²</div>
+          <p><b>Periodic diffusion.</b> Each cell reads its four neighbors, wrapping across edges. Subtract four times the center from their sum to get Δg, then add a local reaction.</p>
+          <div class="math" data-math="g' = g + dt\,(0.2\,\Delta g+R(g))">g′ = g + dt (0.2 Δg + R(g))</div>
+          <div class="math" data-math="R(g)=-0.1\tanh(g)+0.05\sin(g)">R(g) = −0.1 tanh(g) + 0.05 sin(g)</div>
+        </div>
+        <h3>Where did the square go?</h3>
+        <p>For 10,240 particles, storing both scores and weights in double precision takes nearly <strong>1.6 GiB</strong>. Keep a running maximum, sum of weights and weighted sum instead. Each new maximum rescales the two sums so you can discard the tile.</p>
+      </div>
+      <div class="pair code-pair">
+        <div>
+          <small>Naive · full matrices</small>
+          <pre><code>Q = P @ M / sqrt(D)
+S = Q @ P.T
+peak = row_max(S)
+weights = exp(S - peak)
+A = weights / row_sum(weights)
+U = A @ P
+energy = row_sum(U²)</code></pre>
+        </div>
+        <div>
+          <small>Flash tiling · one query row</small>
+          <pre><code>q = particle @ M / sqrt(D)
+peak, mass, total = -∞, 0, 0
+for tile in blocks(P):
+    scores = q @ tile.T
+    peak, mass, total = merge(
+        peak, mass, total, scores, tile)
+energy = norm(total / mass)²</code></pre>
+        </div>
+      </div>
+      <h3 class="copy">Four ways to shorten the wait</h3>
+      <div class="pair concepts">
+        <div>
+          <h4>HBM2 vs on-chip SRAM</h4>
+          <p>The V100 moves about 900 GB/s through HBM2 and roughly 14 TB/s in on-chip SRAM. Reusing a tile on chip saves a trip through the narrower channel.</p>
+        </div>
+        <div>
+          <h4>FP16 Tensor Cores vs FP64</h4>
+          <p>Half precision offers 16× the peak throughput, but rounding near one loses about a thousandth. An Ozaki-style split stores the residual in a second FP16 slice. Recheck sharp peaks in FP64.</p>
+        </div>
+        <div>
+          <h4>Space-time light cones</h4>
+          <p>Each step needs one more ring of neighbors. Load several rings and spend one per step. For tanh, complex poles at ±iπ/2 limit its Taylor series around zero. Try a ratio of polynomials and check the error.</p>
+        </div>
+        <div>
+          <h4>The law of the shadow</h4>
+          <p>PCIe Gen3 ×4 delivered 3.3 GB/s, ×16 delivered 13.1. Start uploading grid rows while attention runs. Whichever finishes last sets the wait. Shrinking the faster one buys nothing.</p>
+        </div>
+      </div>
+      <div class="lab" id="walls">
+        <small>Interactive lab &nbsp; / &nbsp; I</small>
+        <h3>The Four-Wall Bottleneck Simulator</h3>
+        <p>Try the 24-bit codec on Diffusion. Then switch to Hotspot and see which bar finishes last.</p>
+        <div class="choices" id="regimes" role="group" aria-label="Workload"></div>
+        <div class="choices" id="stages" role="group" aria-label="Optimization stage"></div>
+        <div class="timeline">
+          <div>
+            <div class="lab-label">Modeled time <output id="runtime"></output></div>
+            <svg id="bars" viewBox="0 0 318 145" role="img" aria-label="Modeled phase timeline"></svg>
+          </div>
+          <div>
+            <div class="lab-label">Estimated utilization</div>
+            <svg id="pipes" viewBox="0 0 318 145" role="img" aria-label="Modeled hardware utilization"></svg>
+          </div>
+        </div>
+        <div id="shadow" class="insight" aria-live="polite"></div>
+        <details>
+          <summary>How this model works</summary>
+          <p>Stage labels give approximate full-suite CPU and PyTorch times. Bars show an illustrative single workload, with simulated phase times and utilization. The upload uses 13.1 GB/s on PCIe ×16. Packing takes place before transfer and compute.</p>
+          <p>With overlap, time = packing + max(attention, upload) + scatter and stencil + download. The codec shrinks the grid from four bytes per cell to three.</p>
+        </details>
+      </div>
+      <div class="field-notes">
+        <h3>Three traps where intuition lied</h3>
+        <div class="traps concepts">
+          <div>
+            <h4>The 48 KiB SMEM cliff</h4>
+            <p>Saving 22 registers per thread pushed shared memory from 48 to 64 KiB per block. The second block no longer fit on a 96 KiB SM.</p>
+            <strong>2.02 → 3.69 ms</strong>
+          </div>
+          <div>
+            <h4>The 14.90 ms mirage</h4>
+            <p>Run v151 looked like a record. Energy passed, but a shift in softmax weights put one grid deposit over tolerance.</p>
+            <strong>1.64× the limit · discarded</strong>
+          </div>
+          <div>
+            <h4>Non-temporal stores</h4>
+            <p>Bypassing L3 kept the packed grid out of the CPU cache. The full solver slowed from 15.148 to 15.673 ms.</p>
+            <strong>+0.525 ms</strong>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="harness">
+      <div class="intro">
+        <small>Act II &nbsp; / &nbsp; Agentic hillclimbing</small>
+        <h2>The .bash_history Inverse Law</h2>
+        <p>33 accounts shared four V100s and ran 3,660 Slurm jobs. How many lines did the fastest solvers leave in shell history?</p>
+      </div>
+      <div class="theater">
+        <div class="film-bar"></div>
+        <video id="ep2" controls playsinline preload="metadata" poster="media/ep2_full_poster.jpg" src="media/ep2_full.mp4" aria-label="The .bash_history Inverse Law">
+          <track kind="subtitles" srclang="en" label="English" src="media/ep2_full.vtt" default>
+        </video>
+      </div>
+      <div class="copy">
+        <h3>6,481 SSH calls. Three lines.</h3>
+        <p>That was #1 <b>wylited</b> at 10.78 ms (4,109×). Behind him, #2 <b>Benson-mk</b> (11.69 ms) left zero lines, #3 <b>Tyrcnex</b> (12.23 ms) left five, and #5 <b>ngantszhang1008mc-create</b> (15.65 ms) left zero.</p>
+        <p>Run a command directly over SSH and Bash can skip interactive history entirely. A script or agent could run thousands of experiments this way. History alone can’t tell us who used an agent.</p>
+        <p>The 28 passing entries fall into four groups. Look for the CPU and hybrid runs, the PyTorch shelf near 550 ms, the CUDA cluster around 26–119 ms, and six frontier solvers below 17 ms — five of them with 0 to 8 lines of shell history.</p>
+      </div>
+      <div class="lab" id="cohort">
+        <small>Interactive lab &nbsp; / &nbsp; II</small>
+        <h3>The .bash_history Inverse Law Explorer</h3>
+        <p>Select a dot or choose a handle. Larger dots mean more SSH sessions. Each step down cuts runtime tenfold.</p>
+        <div class="choices" id="tiers" role="group" aria-label="Cohort filter"></div>
+        <div class="plot-panel">
+          <div>
+            <div class="lab-label">Runtime in ms · log scale</div>
+            <svg id="scatter" role="group" aria-label="Runtime by shell history"></svg>
+            <div class="axis">.bash_history lines · log(1 + lines)</div>
+          </div>
+          <div class="profile">
+            <select id="person" aria-label="Inspect submission"></select>
+            <dl id="stats" aria-live="polite"></dl>
+          </div>
+        </div>
+        <div class="insight">Now find <b>nooobkevin</b>. Our demo run left 186 lines and finished fourth at 14.68 ms — the lone outlier in the top nine, showing how much remote agent work never hits interactive history.</div>
+      </div>
+      <div class="field-notes">
+        <h3>Inside 1.88B tokens: the five-model relay</h3>
+        <p>Across 32 human prompts, each model inherited the fastest verified solver. Two characters, <span lang="zh-Hant">繼續</span> (“Continue”), sent Orchestrator V2 into hours of profiling.</p>
+        <ol class="relay" aria-label="Solver runtime after each handoff">
+          <li>PyTorch reference<strong>560.7 ms</strong></li>
+          <li>Muse Ember 1.1<strong>87.6 ms</strong></li>
+          <li>GPT-6.3 Astra<strong>42.1 ms</strong></li>
+          <li>DeepSeek Flash<strong>26.5 ms</strong></li>
+          <li>Orchestrator V2<strong>18.1 ms</strong></li>
+          <li>Gemini Pro Neon<strong>14.68 ms</strong></li>
+        </ol>
+        <h4>Shared-cluster etiquette</h4>
+        <ul class="etiquette">
+          <li><b>Run non-interactively</b>89.0% of wylited’s 1,484 jobs &amp; 96.5% of Tyrcnex’s took &lt;60s</li>
+          <li><b>Verify locally first</b>Four cluster jobs, just 0.58 GPU-min</li>
+          <li><b>Lock builds and cap wall time</b>Our scripts used <code>flock</code> in 56/95 jobs</li>
+          <li><b>Check the topology</b>Measure PCIe ×4 vs ×16 before comparing runs</li>
+        </ul>
+      </div>
+      <div class="copy">
+        <h3>Give the agent a stopwatch</h3>
+        <p><strong>What stops it winning with a wrong answer?</strong> A hillclimbing harness rejects every patch that fails the accuracy check. Each new experiment starts with the fastest version that passed.</p>
+        <pre class="loop"><code>best = verified_baseline()
+while budget_left():
+    patch = propose(best, log)
+    if passes_oracle(patch):
+        score = median_runtime(patch)
+        if score &lt; best.time:
+            best = keep(patch, score)
+    restore(best)
+    log.record(patch, verdict())</code></pre>
+        <ol class="rules">
+          <li><h4>Formal spec verification</h4>Use <code>spec.py</code> to check both outputs against an FP64 oracle. Each error must fit within 10⁻⁶ + 10⁻⁵ × |reference|.</li>
+          <li><h4>Fast feedback loop</h4>Fit the accuracy check and timing run into a single sub-minute <code>srun</code>.</li>
+          <li><h4>Keep or revert</h4>Rerun under the same conditions. Keep a repeatable improvement, revert a regression and record what failed.</li>
+          <li><h4>Swarm fan-out</h4>Branch into precision, grid reuse and packing. Retest combined changes.</li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="humans">
+      <div class="intro">
+        <small>Act III &nbsp; / &nbsp; The human question</small>
+        <h2>When One Prompt Beats the Playbook</h2>
+        <p>Suppose “megacook: make it 100x faster” inside a verified harness beats pages of coaching. What would you spend the next hour doing?</p>
+      </div>
+      <div class="theater">
+        <div class="film-bar"><span class="preview">Preview Cut · 2:46</span>Full ~15 min finale will follow the Dec 27–28 live Hacking window</div>
+        <video id="ep3" controls playsinline preload="metadata" poster="media/ep3_poster.jpg" src="media/ep3.mp4" aria-label="When One Prompt Beats the Playbook">
+          <track kind="subtitles" srclang="en" label="English" src="media/ep3.vtt" default>
+        </video>
+      </div>
+      <div class="copy">
+        <h3>The 9,900-line readability cliff</h3>
+        <p>One passing PyTorch solution fit in 76 lines. The #1 entry (<b>wylited</b>, 10.78 ms) took 9,905 lines and #2 (<b>Benson-mk</b>, 11.69 ms) took 4,003. How do you review that much CUDA and PTX between experiments?</p>
+        <h3>Three jobs that stay human</h3>
+        <ol class="rules">
+          <li><h4>Own the spec and the adversary</h4>The spec becomes your source code. Write down what must hold for every legal input. Give a second agent the job of synthesizing a counterexample.</li>
+          <li><h4>Verify the verifier and map the silicon</h4>A switch from ×4 to ×16 can mimic a breakthrough. Our grader’s <code>\brequests\b</code> regex mistook a C++ comment for a network import and capped two scores. Inspect the match and the machine.</li>
+          <li><h4>Build a three-layer trust stack</h4>Compare tiny inputs to an exact reference. Fuzz boundaries such as <code>N == D</code> and duplicate coordinates. Then use a roofline check. Could the hardware even move the required bytes in the reported time?</li>
+        </ol>
+      </div>
+      <div class="lab" id="bounds">
+        <small>Interactive lab &nbsp; / &nbsp; III</small>
+        <h3>The HACK_BOUNDS Shield &amp; Spec Explorer</h3>
+        <p>Which cases can actually reach a shortcut? Pick an input region and follow it through the submitted code.</p>
+        <div class="choices" id="modes" role="group" aria-label="Input region"></div>
+        <div class="space-panel">
+          <svg id="space" viewBox="0 0 320 214" role="img" aria-label="Input space with legal tests and a nested equal-dimensions case">
+            <rect x="3" y="3" width="314" height="208" rx="9"/>
+            <text x="17" y="26">Full input space</text>
+            <rect x="19" y="73" width="282" height="122" rx="7"/>
+            <text x="32" y="96">HACK_BOUNDS</text>
+            <rect x="34" y="142" width="250" height="38" rx="6"/>
+            <text x="47" y="166">N == D == 64</text>
+            <g id="marker">
+              <circle r="10" fill="currentColor" opacity=".3"/>
+              <circle r="5" fill="currentColor"/>
+            </g>
+          </svg>
+          <div id="case" aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="playbook">
+      <div class="intro">
+        <small>Act IV &nbsp; / &nbsp; What transfers next</small>
+        <h2>The ASC Prelims Playbook</h2>
+        <p>Move a climate grid across several nodes and the next wait may be an MPI neighbor exchange. What would you measure first at the ASC Student Supercomputer Challenge?</p>
+      </div>
+      <ol class="rules copy">
+        <li><h4>Day one, build a sub-60s local oracle</h4>Before optimizing, freeze a tiny climate case with a moving front. Compare every field with a trusted run. For an LLM, fix the token batch and compare logits.</li>
+        <li><h4>Map the silicon topology first</h4>Run <code>nvidia-smi topo -m</code>. Pin each MPI rank to CPU cores on the NUMA node nearest its GPU. Time PCIe, NVLink and InfiniBand transfers, then measure NCCL collectives at your actual message sizes.</li>
+        <li><h4>Budget the swarm</h4>Assign separate GPU-minute budgets to kernel fusion, domain partitioning and communication overlap. Automate keep or revert. Record the hypothesis, machine, error and median in a decision log.</li>
+        <li><h4>Red-team your own spec</h4>Try uneven partitions and dimensions outside the tuning set. Check that every grid row survives the exchange. In a closed molecular dynamics run, test momentum conservation before submitting.</li>
+      </ol>
+    </section>
+  </main>
+  <footer>
+    <a href="#top">Operation LegacyFlow ↑</a>
+    <nav aria-label="Companion suite">
+      <a href="../">Leaderboard</a>
+      <a href="../brief/">Hacking Brief</a>
+      <a href="../radar-v2/">Radar 2.0</a>
+      <a href="../blog/">Part I Archive</a>
+      <a href="../blog-agents/">Part II Archive</a>
+    </nav>
+  </footer>
+</body>
+</html>

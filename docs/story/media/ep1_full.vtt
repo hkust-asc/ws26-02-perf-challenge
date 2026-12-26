@@ -1,0 +1,999 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:04.019
+How much time would you bet on seventy lines
+of Python?
+
+00:00:04.019 --> 00:00:09.792
+For this particle simulation, our NumPy
+baseline takes 44.3 seconds on the CPU.
+
+00:00:10.142 --> 00:00:13.692
+Move the work to a Tesla V100 with PyTorch.
+
+00:00:13.692 --> 00:00:15.756
+Roughly 550 milliseconds.
+
+00:00:15.756 --> 00:00:21.782
+Write custom CUDA for the same GPU, and it
+takes just 10.78 milliseconds.
+
+00:00:22.132 --> 00:00:24.990
+That's a 4,109-fold speedup over the CPU.
+
+00:00:24.990 --> 00:00:27.778
+But both GPU versions had the same chip.
+
+00:00:27.778 --> 00:00:31.752
+Seven trillion operations per second in
+double precision.
+
+00:00:31.752 --> 00:00:36.004
+A hundred and twelve trillion on half-
+precision Tensor Cores.
+
+00:00:36.354 --> 00:00:38.190
+Pick a byte coming out of memory.
+
+00:00:38.190 --> 00:00:42.085
+How much arithmetic can you squeeze out of
+it before fetching another?
+
+00:00:42.085 --> 00:00:44.922
+Plot that across the bottom, and speed up
+the side.
+
+00:00:45.272 --> 00:00:48.127
+Memory delivers nine hundred gigabytes a
+second.
+
+00:00:48.127 --> 00:00:53.124
+Double the work per byte and you double the
+possible speed, until you hit a ceiling.
+
+00:00:53.124 --> 00:00:56.336
+Shipping bytes from the host gives a much
+lower slope.
+
+00:00:56.686 --> 00:00:59.261
+Now put a few familiar calculations here.
+
+00:00:59.261 --> 00:01:01.396
+Scatter-add fights over addresses.
+
+00:01:01.396 --> 00:01:03.029
+A stencil reads neighbors.
+
+00:01:03.029 --> 00:01:05.980
+Dense attention can reuse inputs over and
+over.
+
+00:01:05.980 --> 00:01:08.806
+What happens when one program does all
+three?
+
+00:01:09.456 --> 00:01:11.043
+Follow the yellow particle.
+
+00:01:11.043 --> 00:01:15.744
+It carries a list of numbers describing it,
+and a separate address on this grid.
+
+00:01:15.744 --> 00:01:17.977
+For the moment, forget where it lives.
+
+00:01:17.977 --> 00:01:20.856
+Where it lives won't affect the next
+calculation.
+
+00:01:21.206 --> 00:01:24.144
+Compare its list to every other list, even
+its own.
+
+00:01:24.144 --> 00:01:27.254
+A close match gets a large vote in a
+weighted average.
+
+00:01:27.254 --> 00:01:30.998
+The squared length of that average gives our
+particle its energy.
+
+00:01:31.348 --> 00:01:32.845
+Now we need the address.
+
+00:01:32.845 --> 00:01:35.652
+Drop that energy into the corresponding
+cell.
+
+00:01:35.652 --> 00:01:38.521
+See the blue particle heading straight for
+it?
+
+00:01:38.521 --> 00:01:40.330
+We have to add both deposits.
+
+00:01:40.330 --> 00:01:42.700
+Overwriting either changes the answer.
+
+00:01:43.050 --> 00:01:47.528
+Each cell reacts to its own value, and
+exchanges heat with four neighbors.
+
+00:01:47.528 --> 00:01:50.493
+Walk off the left edge and you land on the
+right.
+
+00:01:50.493 --> 00:01:53.034
+Repeat that update across the whole field.
+
+00:01:53.384 --> 00:01:56.454
+Try this in PyTorch on the public benchmark.
+
+00:01:56.454 --> 00:02:02.384
+Twenty steps on a grid 512 cells wide take
+about 5.5 milliseconds for the whole call.
+
+00:02:02.384 --> 00:02:04.616
+You might reasonably stop there.
+
+00:02:04.966 --> 00:02:08.154
+Then the hidden tests pull three different
+levers.
+
+00:02:08.154 --> 00:02:09.556
+More pairs to compare.
+
+00:02:09.556 --> 00:02:11.788
+A bigger field evolving for longer.
+
+00:02:11.788 --> 00:02:15.294
+And thousands of deposits squeezed into just
+six cells.
+
+00:02:15.294 --> 00:02:18.099
+A quick public run can hide all three costs.
+
+00:02:18.099 --> 00:02:19.438
+Start with the pairs.
+
+00:02:20.088 --> 00:02:22.640
+Stack the lists into a rectangle.
+
+00:02:22.640 --> 00:02:25.115
+Each row describes one particle.
+
+00:02:25.115 --> 00:02:29.368
+With 10,240 particles and 128 features each,
+the entire
+
+00:02:29.368 --> 00:02:33.312
+rectangle fits into about ten and a half
+megabytes.
+
+00:02:33.662 --> 00:02:36.667
+This little square tells us which features
+interact.
+
+00:02:36.667 --> 00:02:41.290
+Multiply a row by that square, then take its
+dot product with each original row.
+
+00:02:41.290 --> 00:02:44.006
+Divide by the square root of the feature
+count.
+
+00:02:44.356 --> 00:02:47.875
+Watch what happens when you repeat this for
+every particle.
+
+00:02:47.875 --> 00:02:50.320
+The skinny rectangle grows into a square.
+
+00:02:50.320 --> 00:02:54.196
+Both sides now count particles, and every
+crossing holds a score.
+
+00:02:54.546 --> 00:02:57.252
+Give each score a vote by exponentiating it.
+
+00:02:57.252 --> 00:02:59.281
+Divide by the sum across its row.
+
+00:02:59.281 --> 00:03:00.203
+That's softmax.
+
+00:03:00.203 --> 00:03:04.938
+Save those votes alongside the scores, and
+you've just filled another square.
+
+00:03:05.288 --> 00:03:08.215
+Use those votes to blend the original
+vectors.
+
+00:03:08.215 --> 00:03:10.251
+Square the length of each blend.
+
+00:03:10.251 --> 00:03:13.179
+Look at what survives this entire
+calculation.
+
+00:03:13.179 --> 00:03:16.424
+One number per particle, about 82 kilobytes
+in all.
+
+00:03:16.774 --> 00:03:19.589
+The squares alone occupy 1.68 gigabytes.
+
+00:03:19.589 --> 00:03:22.334
+We write them out, then read them back.
+
+00:03:22.334 --> 00:03:24.445
+On-chip memory is much faster.
+
+00:03:24.445 --> 00:03:28.246
+Could we finish a row there, a little piece
+at a time?
+
+00:03:28.896 --> 00:03:29.900
+Here's the snag.
+
+00:03:29.900 --> 00:03:32.788
+A big score can make its exponential
+overflow.
+
+00:03:32.788 --> 00:03:35.926
+Subtract the largest score from every entry
+first.
+
+00:03:35.926 --> 00:03:40.320
+All the votes shrink by the same factor, so
+their proportions survive.
+
+00:03:40.670 --> 00:03:43.331
+But that sounds like two trips across the
+row.
+
+00:03:43.331 --> 00:03:46.801
+One to find the maximum, another to add up
+the exponentials.
+
+00:03:46.801 --> 00:03:49.982
+What if we've already thrown away the first
+few scores?
+
+00:03:49.982 --> 00:03:52.238
+We can't go back to change their votes.
+
+00:03:52.588 --> 00:03:55.093
+Keep just this first tile in shared memory.
+
+00:03:55.093 --> 00:03:57.832
+Save its maximum, the sum of its votes, and
+the
+
+00:03:57.832 --> 00:04:00.978
+vector you get by weighting each particle by
+its vote.
+
+00:04:00.978 --> 00:04:02.668
+Leave the division for later.
+
+00:04:03.018 --> 00:04:04.627
+Here comes the next tile.
+
+00:04:04.627 --> 00:04:06.364
+Oh, there's a higher score.
+
+00:04:06.364 --> 00:04:08.165
+That changes every old vote.
+
+00:04:08.165 --> 00:04:10.224
+But look at how it changes them.
+
+00:04:10.224 --> 00:04:12.991
+They all shrink by exactly the same factor.
+
+00:04:12.991 --> 00:04:15.114
+The ratios between them stay put.
+
+00:04:15.464 --> 00:04:19.320
+Scale both totals by exp(old maximum − new
+maximum).
+
+00:04:19.320 --> 00:04:21.248
+Add the new contributions.
+
+00:04:21.248 --> 00:04:23.620
+Now we can forget this tile too.
+
+00:04:23.620 --> 00:04:25.400
+Divide once, at the end.
+
+00:04:25.750 --> 00:04:27.836
+And there's a lovely shortcut here.
+
+00:04:27.836 --> 00:04:32.069
+The particle we compare against is the very
+vector we add to the blend.
+
+00:04:32.069 --> 00:04:33.679
+Load it once for both jobs.
+
+00:04:33.679 --> 00:04:35.407
+Both giant squares disappear.
+
+00:04:35.407 --> 00:04:38.686
+That's the trick behind this version of
+FlashAttention.
+
+00:04:39.336 --> 00:04:42.568
+So why keep doing these dot products in
+double precision?
+
+00:04:42.568 --> 00:04:47.274
+Volta's half-precision Tensor Cores promise
+sixteen times the peak arithmetic rate.
+
+00:04:47.274 --> 00:04:49.656
+What would we lose by rounding the inputs?
+
+00:04:50.006 --> 00:04:51.993
+Zoom in just to the right of one.
+
+00:04:51.993 --> 00:04:55.004
+Double precision gives us fifty two fraction
+bits.
+
+00:04:55.004 --> 00:04:59.942
+Between one and the next tick, the gap is
+only about two parts in ten quadrillion.
+
+00:05:00.292 --> 00:05:02.884
+Half precision keeps just ten of those bits.
+
+00:05:02.884 --> 00:05:04.886
+Now the gap is about a thousandth.
+
+00:05:04.886 --> 00:05:09.598
+Two distinct inputs can round to the same
+point before the multiply even starts.
+
+00:05:09.598 --> 00:05:13.132
+Extra precision in the sum can't bring that
+difference back.
+
+00:05:13.482 --> 00:05:16.040
+Take two particles tied for our attention.
+
+00:05:16.040 --> 00:05:17.502
+Each gets half the vote.
+
+00:05:17.502 --> 00:05:19.634
+Nudge one score up by a thousandth.
+
+00:05:19.634 --> 00:05:23.898
+Its share grows by about a quarter of that,
+at its neighbor's expense.
+
+00:05:24.248 --> 00:05:27.789
+Give those particles values of plus four and
+minus four.
+
+00:05:27.789 --> 00:05:29.243
+Their average was zero.
+
+00:05:29.243 --> 00:05:30.824
+Now it's two thousandths.
+
+00:05:30.824 --> 00:05:34.175
+Square it for the energy and you get four
+millionths.
+
+00:05:34.175 --> 00:05:36.704
+Near zero, the checker allows about one.
+
+00:05:37.054 --> 00:05:40.829
+The checker tests every energy, and every
+cell of the final field.
+
+00:05:40.829 --> 00:05:44.203
+In one actual run the energies passed, but
+the grid failed.
+
+00:05:44.203 --> 00:05:47.806
+Can we keep those fast multiplies and
+recover the missing bits?
+
+00:05:48.456 --> 00:05:50.586
+Round each number to half precision.
+
+00:05:50.586 --> 00:05:53.603
+Now subtract that rounded number from the
+original.
+
+00:05:53.603 --> 00:05:58.100
+The tiny remainder gets its own ten fraction
+bits if we store it separately.
+
+00:05:58.100 --> 00:05:59.520
+Do this for both inputs.
+
+00:05:59.870 --> 00:06:02.291
+Look at the rectangle for their product.
+
+00:06:02.291 --> 00:06:04.470
+The big piece is what we had before.
+
+00:06:04.470 --> 00:06:07.436
+Two thin strips put back the leading
+corrections.
+
+00:06:07.436 --> 00:06:10.886
+The little corner multiplies two already
+tiny remainders.
+
+00:06:11.236 --> 00:06:12.748
+Leave that corner out.
+
+00:06:12.748 --> 00:06:15.910
+Three matrix products on Volta's M8N8K4
+Tensor
+
+00:06:15.910 --> 00:06:18.797
+Cores bring us closer to single precision.
+
+00:06:18.797 --> 00:06:22.852
+But even that can be risky when two scores
+are nearly tied.
+
+00:06:23.202 --> 00:06:24.458
+Look along this row.
+
+00:06:24.458 --> 00:06:26.154
+Most particles barely vote.
+
+00:06:26.154 --> 00:06:27.976
+A handful decide the average.
+
+00:06:27.976 --> 00:06:30.928
+Mark those candidates with a single bit
+apiece,
+
+00:06:30.928 --> 00:06:34.194
+and recompute the marked scores in double
+precision.
+
+00:06:34.194 --> 00:06:37.146
+The rest keep their inexpensive
+approximations.
+
+00:06:37.496 --> 00:06:42.960
+Pull request ten tries longer key vectors
+first, so the maximum often settles early.
+
+00:06:42.960 --> 00:06:44.651
+It also counts directions.
+
+00:06:44.651 --> 00:06:49.400
+If many tiny errors could pull together,
+that histogram triggers a retry.
+
+00:06:49.750 --> 00:06:50.882
+Go back to our tie.
+
+00:06:50.882 --> 00:06:53.861
+Recomputing those two scores restores the
+balance.
+
+00:06:53.861 --> 00:06:55.767
+Now each particle has an energy.
+
+00:06:55.767 --> 00:06:59.878
+What happens when thousands of them try to
+update the very same cell?
+
+00:07:00.528 --> 00:07:03.540
+Follow one of those particles out of
+Attention.
+
+00:07:03.540 --> 00:07:07.322
+All it carries now is a number, its energy,
+and an address.
+
+00:07:07.322 --> 00:07:09.245
+Watch where that number lands.
+
+00:07:09.245 --> 00:07:11.616
+The address names a row and a column.
+
+00:07:11.966 --> 00:07:16.478
+On the left, we scatter the particles more
+or less uniformly.
+
+00:07:16.478 --> 00:07:21.877
+On the right, 8,192 particles have over two
+million cells to choose from.
+
+00:07:21.877 --> 00:07:22.838
+They use six.
+
+00:07:23.188 --> 00:07:26.394
+Suppose two particles find a five waiting
+for them.
+
+00:07:26.394 --> 00:07:28.594
+One adds two, the other adds three.
+
+00:07:28.594 --> 00:07:32.932
+If both read five, whoever writes last
+erases the other contribution.
+
+00:07:33.282 --> 00:07:36.219
+An atomic add makes each update indivisible.
+
+00:07:36.219 --> 00:07:38.088
+So we get ten, as we should.
+
+00:07:38.088 --> 00:07:40.958
+But watch the line forming at the L2 cache.
+
+00:07:40.958 --> 00:07:43.160
+Everybody wants the same address.
+
+00:07:43.160 --> 00:07:44.562
+Other lanes sit idle.
+
+00:07:44.912 --> 00:07:48.316
+What if we let the threads in a warp compare
+addresses first?
+
+00:07:48.316 --> 00:07:50.604
+Those headed for the same cell could pool
+
+00:07:50.604 --> 00:07:53.896
+their contributions in shared memory and
+send one subtotal.
+
+00:07:53.896 --> 00:07:56.240
+That's fewer trips to the same cache line.
+
+00:07:56.590 --> 00:07:58.419
+Regrouping can change rounding.
+
+00:07:58.419 --> 00:07:59.835
+Another lever is timing.
+
+00:07:59.835 --> 00:08:02.372
+Keep the additions in double precision, and
+
+00:08:02.372 --> 00:08:05.145
+scatter into each band as it becomes
+available.
+
+00:08:05.145 --> 00:08:07.918
+Then something curious happens to our six
+dots.
+
+00:08:08.568 --> 00:08:09.431
+Watch one dot.
+
+00:08:09.431 --> 00:08:12.389
+A moment later its four neighbors know about
+it.
+
+00:08:12.389 --> 00:08:17.196
+Even here, at the edge, its neighbor across
+the entire picture knows about it.
+
+00:08:17.196 --> 00:08:18.552
+The grid wraps around.
+
+00:08:18.902 --> 00:08:22.359
+Each cell takes a small step toward its
+neighbors.
+
+00:08:22.359 --> 00:08:28.168
+It also reacts to its own value through two
+curves, a hyperbolic tangent and a sine.
+
+00:08:28.168 --> 00:08:29.966
+Now repeat that 160 times.
+
+00:08:30.316 --> 00:08:34.261
+In eager PyTorch, rolling the grid creates
+separate arrays.
+
+00:08:34.261 --> 00:08:39.076
+Even one read and one write per step would
+move nearly eleven gigabytes.
+
+00:08:39.076 --> 00:08:41.884
+Diffusion alone took about 72% of the run.
+
+00:08:42.234 --> 00:08:45.321
+Pick just one cell, eight steps into the
+future.
+
+00:08:45.321 --> 00:08:48.409
+In this slice, trace its dependencies
+backwards.
+
+00:08:48.409 --> 00:08:51.818
+Each step widens the base by one cell on
+either side.
+
+00:08:51.818 --> 00:08:55.098
+Eight steps, eight extra cells, in every
+direction.
+
+00:08:55.448 --> 00:08:57.233
+Now play that movie forward.
+
+00:08:57.233 --> 00:09:00.547
+Bring in a tile with eight extra cells on
+each side.
+
+00:09:00.547 --> 00:09:02.459
+Each step eats away one layer.
+
+00:09:02.459 --> 00:09:05.072
+By the eighth, the middle is still valid.
+
+00:09:05.422 --> 00:09:08.047
+Keep those intermediate values in shared
+
+00:09:08.047 --> 00:09:11.526
+memory and pass neighbors directly between
+registers.
+
+00:09:11.526 --> 00:09:14.742
+We visit main memory twenty times instead of
+160.
+
+00:09:14.742 --> 00:09:16.317
+What takes the time now?
+
+00:09:16.317 --> 00:09:19.270
+That's an eightfold reduction in full
+passes.
+
+00:09:19.920 --> 00:09:22.972
+Now we feel the cost of the special function
+units.
+
+00:09:22.972 --> 00:09:25.964
+Here's the entire contribution from tanh and
+sine.
+
+00:09:25.964 --> 00:09:28.896
+Surely a polynomial could trace that gentle
+bend?
+
+00:09:29.246 --> 00:09:31.701
+Try a Taylor series centered at zero.
+
+00:09:31.701 --> 00:09:32.696
+Add more terms.
+
+00:09:32.696 --> 00:09:34.156
+In the middle, lovely.
+
+00:09:34.156 --> 00:09:37.076
+But out near two, we're making things worse.
+
+00:09:37.076 --> 00:09:39.398
+Where's the obstacle on this curve?
+
+00:09:39.748 --> 00:09:41.050
+It's off the line.
+
+00:09:41.050 --> 00:09:43.797
+Give the input an imaginary direction.
+
+00:09:43.797 --> 00:09:47.629
+Hyperbolic tangent is a quotient, and its
+denominator
+
+00:09:47.629 --> 00:09:51.100
+vanishes here, and here, at plus and minus
+iπ/2.
+
+00:09:51.450 --> 00:09:54.855
+Those two poles pin down the radius of
+convergence.
+
+00:09:54.855 --> 00:09:55.857
+Here's a trick.
+
+00:09:55.857 --> 00:10:00.197
+Multiply by a quadratic whose zeros sit
+precisely on those poles.
+
+00:10:00.197 --> 00:10:02.134
+Both singularities disappear.
+
+00:10:02.134 --> 00:10:04.938
+The next pair is three times farther away.
+
+00:10:05.288 --> 00:10:09.175
+Fit the smoother function, then divide that
+factor back out.
+
+00:10:09.175 --> 00:10:13.644
+Within two of zero, four fused multiply-adds
+evaluate the polynomial.
+
+00:10:13.644 --> 00:10:15.846
+A reciprocal handles the division.
+
+00:10:15.846 --> 00:10:17.984
+Outside, the warp has a fallback.
+
+00:10:18.334 --> 00:10:20.451
+Three teams took different routes.
+
+00:10:20.451 --> 00:10:24.373
+Pull request eight kept doubles and used
+Chebyshev polynomials.
+
+00:10:24.373 --> 00:10:27.735
+Four corrected single precision with
+Taylor's formula.
+
+00:10:27.735 --> 00:10:28.918
+Two used the poles.
+
+00:10:28.918 --> 00:10:30.910
+How accurate is accurate enough?
+
+00:10:31.560 --> 00:10:32.561
+Wait a minute.
+
+00:10:32.561 --> 00:10:38.069
+We're doing eight steps at a time in single
+precision, with an approximation.
+
+00:10:38.069 --> 00:10:42.432
+After 160 steps, how do we know we haven't
+drifted past 10⁻⁶?
+
+00:10:42.782 --> 00:10:46.084
+Picture two copies of the grid, just
+slightly different.
+
+00:10:46.084 --> 00:10:49.741
+After one step, part of the gap comes from
+the old difference.
+
+00:10:49.741 --> 00:10:52.099
+Part is fresh error from the arithmetic.
+
+00:10:52.099 --> 00:10:55.166
+Even rounding to the nearest float
+introduces a gap.
+
+00:10:55.516 --> 00:10:59.743
+Call the most the stencil can stretch the
+old gap its Lipschitz constant.
+
+00:10:59.743 --> 00:11:02.755
+Now add an allowance for approximation and
+rounding.
+
+00:11:02.755 --> 00:11:04.955
+That gives us one inequality per step.
+
+00:11:04.955 --> 00:11:07.156
+Each one cuts away some possibilities.
+
+00:11:07.506 --> 00:11:08.899
+Look at just two steps.
+
+00:11:08.899 --> 00:11:12.653
+Every possible pair of errors lives inside
+this shaded region.
+
+00:11:12.653 --> 00:11:15.136
+Slide the top line down until it touches.
+
+00:11:15.136 --> 00:11:18.042
+You've found the largest permitted second
+error.
+
+00:11:18.392 --> 00:11:20.845
+That's the idea behind a linear program.
+
+00:11:20.845 --> 00:11:23.052
+Extend the picture to all the steps.
+
+00:11:23.052 --> 00:11:26.670
+Below a millionth, even the worst case in
+the model passes.
+
+00:11:26.670 --> 00:11:29.000
+That's the test the proof has to meet.
+
+00:11:29.350 --> 00:11:32.202
+And the code can check assumptions as it
+runs.
+
+00:11:32.202 --> 00:11:35.861
+In pull request four, Attention rows get
+individual bounds.
+
+00:11:35.861 --> 00:11:37.783
+Let the grid advance meanwhile.
+
+00:11:37.783 --> 00:11:40.822
+If a check fails, restart from the original
+grid.
+
+00:11:41.472 --> 00:11:43.205
+The answer's on the card.
+
+00:11:43.205 --> 00:11:45.077
+The clock is still running.
+
+00:11:45.077 --> 00:11:47.573
+Count the trip in and the trip back.
+
+00:11:47.573 --> 00:11:52.288
+Even on the faster slot, that's about five
+milliseconds for doubles.
+
+00:11:52.288 --> 00:11:53.952
+That's 33.6 MB each way.
+
+00:11:54.302 --> 00:11:56.757
+Move the very same program to GPU zero on
+
+00:11:56.757 --> 00:11:59.870
+this machine, and the wire gets four times
+narrower.
+
+00:11:59.870 --> 00:12:03.702
+Can we start computing while most of the
+grid is still arriving?
+
+00:12:03.702 --> 00:12:05.798
+Just four lanes instead of sixteen.
+
+00:12:06.148 --> 00:12:07.528
+Cut the grid into bands.
+
+00:12:07.528 --> 00:12:08.678
+Start at the bottom.
+
+00:12:08.678 --> 00:12:11.841
+Tilt the boundaries to follow the stencil
+dependencies.
+
+00:12:11.841 --> 00:12:15.292
+Save a little triangle for the seam where
+the two ends meet.
+
+00:12:15.642 --> 00:12:18.365
+Now follow one color down these three
+streams.
+
+00:12:18.365 --> 00:12:23.041
+While one band computes, the next one
+uploads, and the previous one comes home.
+
+00:12:23.041 --> 00:12:25.290
+Which transfer actually makes us wait?
+
+00:12:25.640 --> 00:12:29.265
+On Diffusion, Attention finishes almost
+immediately.
+
+00:12:29.265 --> 00:12:30.798
+The upload sticks out.
+
+00:12:30.798 --> 00:12:36.723
+Packing each value into three bytes instead
+of four cuts a quarter off that transfer.
+
+00:12:36.723 --> 00:12:37.977
+We finish earlier.
+
+00:12:37.977 --> 00:12:40.208
+Each value now occupies 24 bits.
+
+00:12:40.558 --> 00:12:43.520
+On Hotspot, Attention casts a long shadow.
+
+00:12:43.520 --> 00:12:46.130
+All four bytes already fit inside it.
+
+00:12:46.130 --> 00:12:49.233
+Packing buys no time, and costs us CPU work.
+
+00:12:49.233 --> 00:12:52.054
+Only the part outside the shadow counts.
+
+00:12:52.704 --> 00:12:56.208
+I want to show you three ideas that seemed
+worth keeping.
+
+00:12:56.208 --> 00:13:00.819
+First, save 22 registers per thread by
+moving some values to shared memory.
+
+00:13:00.819 --> 00:13:03.216
+Watch what happens to the second block.
+
+00:13:03.566 --> 00:13:06.557
+At 48 KiB each, two blocks fit exactly.
+
+00:13:06.557 --> 00:13:10.776
+At 64, the leftover space is useless to the
+next block.
+
+00:13:10.776 --> 00:13:14.918
+We saved registers and nearly doubled the
+kernel time.
+
+00:13:15.268 --> 00:13:17.451
+Second, store scores more cheaply.
+
+00:13:17.451 --> 00:13:19.377
+This run looked like a record.
+
+00:13:19.377 --> 00:13:21.238
+Even the energy check passed.
+
+00:13:21.238 --> 00:13:23.485
+But a tiny shift in softmax weights
+
+00:13:23.485 --> 00:13:27.209
+pushed one cell’s error sixty-four percent
+over tolerance.
+
+00:13:27.209 --> 00:13:28.300
+Discard that run.
+
+00:13:28.650 --> 00:13:31.967
+Finally, we're writing data just to ship it
+away.
+
+00:13:31.967 --> 00:13:33.253
+Why fill the cache?
+
+00:13:33.253 --> 00:13:35.420
+Bypass it with streaming stores.
+
+00:13:35.420 --> 00:13:38.330
+The median got worse by half a millisecond.
+
+00:13:38.330 --> 00:13:39.955
+Back to ordinary stores.
+
+00:13:39.955 --> 00:13:41.106
+We measured both.
+
+00:13:41.456 --> 00:13:43.752
+Think back to that first particle.
+
+00:13:43.752 --> 00:13:47.397
+We shrank its sea of scores, untangled the
+collisions,
+
+00:13:47.397 --> 00:13:51.786
+folded time into a tile, and tucked
+transfers behind computation.
+
+00:13:51.786 --> 00:13:54.824
+Forty-four seconds became 10.78
+milliseconds.
+
+00:13:55.174 --> 00:13:57.179
+Knowing the silicon is one thing.
+
+00:13:57.179 --> 00:14:00.642
+Discovering all of this in five days on four
+shared GPUs?
+
+00:14:00.642 --> 00:14:03.862
+That required a completely different kind of
+machine.

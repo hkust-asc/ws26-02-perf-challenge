@@ -1,0 +1,181 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:08.352
+Of 34 signups, 33 accounts shared four Tesla
+V100s. They ran 3,660 Slurm jobs.
+
+00:00:08.702 --> 00:00:11.843
+Picture the winner’s .bash_history on the
+login node.
+
+00:00:11.843 --> 00:00:14.510
+How many profiling commands would you
+expect?
+
+00:00:14.860 --> 00:00:19.838
+At 10.78 milliseconds, wylited led the
+field.
+
+00:00:19.838 --> 00:00:21.940
+6,481 SSH sessions.
+
+00:00:21.940 --> 00:00:23.820
+Lines of history?
+
+00:00:23.820 --> 00:00:24.484
+Three.
+
+00:00:24.834 --> 00:00:29.860
+Second place, Benson-mk, opened 1,460
+sessions.
+
+00:00:29.860 --> 00:00:31.036
+Zero lines.
+
+00:00:31.036 --> 00:00:33.282
+Third place, Tyrcnex?
+
+00:00:33.282 --> 00:00:34.458
+Five lines.
+
+00:00:34.808 --> 00:00:37.421
+Try sending a command directly over SSH.
+
+00:00:37.421 --> 00:00:40.688
+Bash runs it without opening an interactive
+shell.
+
+00:00:41.038 --> 00:00:45.420
+An AI agent on your laptop could run
+thousands of experiments that way.
+
+00:00:45.420 --> 00:00:47.518
+The history file could stay empty.
+
+00:00:48.168 --> 00:00:50.228
+Plot all 28 passing entries.
+
+00:00:50.228 --> 00:00:51.993
+More history goes right.
+
+00:00:51.993 --> 00:00:54.936
+Each big step down cuts runtime tenfold.
+
+00:00:55.286 --> 00:00:57.993
+Two NumPy entries take about 53 seconds.
+
+00:00:57.993 --> 00:01:02.054
+Nine of ten PyTorch entries form a shelf
+near half a second.
+
+00:01:02.404 --> 00:01:05.845
+Fourteen CUDA entries finish in under 100
+milliseconds.
+
+00:01:05.845 --> 00:01:08.035
+Drop from that shelf to the winner.
+
+00:01:08.035 --> 00:01:09.724
+That’s a fiftyfold speedup.
+
+00:01:10.074 --> 00:01:13.860
+Six of the fastest seven logged eight lines
+or fewer.
+
+00:01:13.860 --> 00:01:16.074
+Why does fourth place have 186?
+
+00:01:16.724 --> 00:01:18.777
+Imagine giving an agent a stopwatch.
+
+00:01:18.777 --> 00:01:22.028
+How do you stop it winning by returning the
+wrong answer?
+
+00:01:22.378 --> 00:01:23.912
+Use the spec as a referee.
+
+00:01:23.912 --> 00:01:27.099
+Compare each result with a double precision
+reference.
+
+00:01:27.099 --> 00:01:30.226
+Miss the tolerance, and the patch goes
+straight back.
+
+00:01:30.576 --> 00:01:32.055
+Now time the survivors.
+
+00:01:32.055 --> 00:01:34.562
+Undo slower edits and keep faster ones.
+
+00:01:34.562 --> 00:01:37.584
+Each guess starts from the best version so
+far.
+
+00:01:37.934 --> 00:01:40.930
+That loop is a hillclimbing harness.
+
+00:01:40.930 --> 00:01:45.758
+For wylited, 89% of 1,484 jobs finished in
+under a minute.
+
+00:01:46.408 --> 00:01:50.762
+Our demonstration run mixed interactive
+setup with remote commands.
+
+00:01:50.762 --> 00:01:53.752
+Just 32 human prompts set five models to
+work.
+
+00:01:54.102 --> 00:02:01.422
+Behind those prompts were nearly 9,000
+commands, 962 edits and 1.88 billion tokens.
+
+00:02:01.772 --> 00:02:03.236
+Let the guesses branch.
+
+00:02:03.236 --> 00:02:05.974
+Can we split the precision on Tensor Cores?
+
+00:02:05.974 --> 00:02:08.712
+Reuse a whole cone of earlier calculations?
+
+00:02:08.712 --> 00:02:10.940
+Pack each transfer into fewer bits?
+
+00:02:11.290 --> 00:02:13.318
+Most paths lead nowhere.
+
+00:02:13.318 --> 00:02:17.627
+Merge the ideas that work together, and test
+again.
+
+00:02:17.627 --> 00:02:21.514
+Our run went from 560.7 milliseconds to
+14.68.
+
+00:02:22.164 --> 00:02:24.863
+Forget memorizing CUDA syntax for a moment.
+
+00:02:24.863 --> 00:02:27.876
+How many ideas can you test reliably in an
+hour?
+
+00:02:28.226 --> 00:02:29.619
+That’s your feedback rate.
+
+00:02:29.619 --> 00:02:33.746
+Even a failed experiment earns its keep if
+the next guess can use the answer.
+
+00:02:34.096 --> 00:02:36.695
+And that brings us to the hardest question
+of all.
+
+00:02:36.695 --> 00:02:38.773
+If one prompt plus a tight harness beats
+
+00:02:38.773 --> 00:02:41.320
+years of hand-tuning, what is left for the
+human?

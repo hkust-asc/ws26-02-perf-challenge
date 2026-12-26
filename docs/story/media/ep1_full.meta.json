@@ -1,0 +1,1587 @@
+{
+  "episode": "ep1_full",
+  "title": "Why a 112-TFLOPS GPU Waits (Full Deep Dive)",
+  "subtitle": "Operation LegacyFlow \u00b7 Episode 1 \u00b7 Complete Edition",
+  "duration": 844.75,
+  "file_bytes": 25865247,
+  "chapters": [
+    {
+      "title": "The 4,109\u00d7 Paradox & the Roofline",
+      "scene_class": "S01_RooflineParadox",
+      "start": 0.0,
+      "duration": 69.456
+    },
+    {
+      "title": "70 Lines That Fight Each Other",
+      "scene_class": "S02_LegacyFlowDesign",
+      "start": 69.456,
+      "duration": 70.632
+    },
+    {
+      "title": "Phase 1 \u00b7 The 1.68 GB We Never Needed",
+      "scene_class": "S03_AttentionHBMWall",
+      "start": 140.088,
+      "duration": 68.808
+    },
+    {
+      "title": "Erasing the Matrix \u00b7 Online Tiling in SRAM",
+      "scene_class": "S04_OnlineSoftmaxTiling",
+      "start": 208.896,
+      "duration": 70.44
+    },
+    {
+      "title": "Tensor Cores vs. the 10\u207b\u2076 Gate",
+      "scene_class": "S05_PrecisionCliff",
+      "start": 279.336,
+      "duration": 69.12
+    },
+    {
+      "title": "Split FP16 & Sparse FP64 Peak Refinement",
+      "scene_class": "S06_SplitFP16AndPeaks",
+      "start": 348.456,
+      "duration": 72.072
+    },
+    {
+      "title": "Phase 2: 8,192 Particles, 6 Hotspots",
+      "scene_class": "S07_HotspotScatterPhysics",
+      "start": 420.528,
+      "duration": 68.04
+    },
+    {
+      "title": "Phase 3: Folding Time Into Space",
+      "scene_class": "S08_StencilLightCones",
+      "start": 488.568,
+      "duration": 71.352
+    },
+    {
+      "title": "Killing tanh\u2019s Complex Pole",
+      "scene_class": "S09_ComplexPolesTanh",
+      "start": 559.92,
+      "duration": 71.64
+    },
+    {
+      "title": "Proof-Carrying Stencils: LP Error Bounds",
+      "scene_class": "S10_LPProofCarryingCode",
+      "start": 631.56,
+      "duration": 69.912
+    },
+    {
+      "title": "The Hidden Wire & the Law of the Shadow",
+      "scene_class": "S11_PCIeLawOfShadow",
+      "start": 701.472,
+      "duration": 71.232
+    },
+    {
+      "title": "Three Traps Where Intuition Lied",
+      "scene_class": "S12_ThreeTrapsAndBridge",
+      "start": 772.704,
+      "duration": 71.808
+    }
+  ],
+  "captions": [
+    {
+      "start": 0.0,
+      "end": 4.019,
+      "text": "How much time would you bet on seventy lines\nof Python?"
+    },
+    {
+      "start": 4.019,
+      "end": 9.792,
+      "text": "For this particle simulation, our NumPy\nbaseline takes 44.3 seconds on the CPU."
+    },
+    {
+      "start": 10.142,
+      "end": 13.692,
+      "text": "Move the work to a Tesla V100 with PyTorch."
+    },
+    {
+      "start": 13.692,
+      "end": 15.756,
+      "text": "Roughly 550 milliseconds."
+    },
+    {
+      "start": 15.756,
+      "end": 21.782,
+      "text": "Write custom CUDA for the same GPU, and it\ntakes just 10.78 milliseconds."
+    },
+    {
+      "start": 22.132,
+      "end": 24.99,
+      "text": "That's a 4,109-fold speedup over the CPU."
+    },
+    {
+      "start": 24.99,
+      "end": 27.778,
+      "text": "But both GPU versions had the same chip."
+    },
+    {
+      "start": 27.778,
+      "end": 31.752,
+      "text": "Seven trillion operations per second in\ndouble precision."
+    },
+    {
+      "start": 31.752,
+      "end": 36.004,
+      "text": "A hundred and twelve trillion on half-\nprecision Tensor Cores."
+    },
+    {
+      "start": 36.354,
+      "end": 38.19,
+      "text": "Pick a byte coming out of memory."
+    },
+    {
+      "start": 38.19,
+      "end": 42.085,
+      "text": "How much arithmetic can you squeeze out of\nit before fetching another?"
+    },
+    {
+      "start": 42.085,
+      "end": 44.922,
+      "text": "Plot that across the bottom, and speed up\nthe side."
+    },
+    {
+      "start": 45.272,
+      "end": 48.127,
+      "text": "Memory delivers nine hundred gigabytes a\nsecond."
+    },
+    {
+      "start": 48.127,
+      "end": 53.124,
+      "text": "Double the work per byte and you double the\npossible speed, until you hit a ceiling."
+    },
+    {
+      "start": 53.124,
+      "end": 56.336,
+      "text": "Shipping bytes from the host gives a much\nlower slope."
+    },
+    {
+      "start": 56.686,
+      "end": 59.261,
+      "text": "Now put a few familiar calculations here."
+    },
+    {
+      "start": 59.261,
+      "end": 61.396,
+      "text": "Scatter-add fights over addresses."
+    },
+    {
+      "start": 61.396,
+      "end": 63.029,
+      "text": "A stencil reads neighbors."
+    },
+    {
+      "start": 63.029,
+      "end": 65.98,
+      "text": "Dense attention can reuse inputs over and\nover."
+    },
+    {
+      "start": 65.98,
+      "end": 68.806,
+      "text": "What happens when one program does all\nthree?"
+    },
+    {
+      "start": 69.456,
+      "end": 71.043,
+      "text": "Follow the yellow particle."
+    },
+    {
+      "start": 71.043,
+      "end": 75.744,
+      "text": "It carries a list of numbers describing it,\nand a separate address on this grid."
+    },
+    {
+      "start": 75.744,
+      "end": 77.977,
+      "text": "For the moment, forget where it lives."
+    },
+    {
+      "start": 77.977,
+      "end": 80.856,
+      "text": "Where it lives won't affect the next\ncalculation."
+    },
+    {
+      "start": 81.206,
+      "end": 84.144,
+      "text": "Compare its list to every other list, even\nits own."
+    },
+    {
+      "start": 84.144,
+      "end": 87.254,
+      "text": "A close match gets a large vote in a\nweighted average."
+    },
+    {
+      "start": 87.254,
+      "end": 90.998,
+      "text": "The squared length of that average gives our\nparticle its energy."
+    },
+    {
+      "start": 91.348,
+      "end": 92.845,
+      "text": "Now we need the address."
+    },
+    {
+      "start": 92.845,
+      "end": 95.652,
+      "text": "Drop that energy into the corresponding\ncell."
+    },
+    {
+      "start": 95.652,
+      "end": 98.521,
+      "text": "See the blue particle heading straight for\nit?"
+    },
+    {
+      "start": 98.521,
+      "end": 100.33,
+      "text": "We have to add both deposits."
+    },
+    {
+      "start": 100.33,
+      "end": 102.7,
+      "text": "Overwriting either changes the answer."
+    },
+    {
+      "start": 103.05,
+      "end": 107.528,
+      "text": "Each cell reacts to its own value, and\nexchanges heat with four neighbors."
+    },
+    {
+      "start": 107.528,
+      "end": 110.493,
+      "text": "Walk off the left edge and you land on the\nright."
+    },
+    {
+      "start": 110.493,
+      "end": 113.034,
+      "text": "Repeat that update across the whole field."
+    },
+    {
+      "start": 113.384,
+      "end": 116.454,
+      "text": "Try this in PyTorch on the public benchmark."
+    },
+    {
+      "start": 116.454,
+      "end": 122.384,
+      "text": "Twenty steps on a grid 512 cells wide take\nabout 5.5 milliseconds for the whole call."
+    },
+    {
+      "start": 122.384,
+      "end": 124.616,
+      "text": "You might reasonably stop there."
+    },
+    {
+      "start": 124.966,
+      "end": 128.154,
+      "text": "Then the hidden tests pull three different\nlevers."
+    },
+    {
+      "start": 128.154,
+      "end": 129.556,
+      "text": "More pairs to compare."
+    },
+    {
+      "start": 129.556,
+      "end": 131.788,
+      "text": "A bigger field evolving for longer."
+    },
+    {
+      "start": 131.788,
+      "end": 135.294,
+      "text": "And thousands of deposits squeezed into just\nsix cells."
+    },
+    {
+      "start": 135.294,
+      "end": 138.099,
+      "text": "A quick public run can hide all three costs."
+    },
+    {
+      "start": 138.099,
+      "end": 139.438,
+      "text": "Start with the pairs."
+    },
+    {
+      "start": 140.088,
+      "end": 142.64,
+      "text": "Stack the lists into a rectangle."
+    },
+    {
+      "start": 142.64,
+      "end": 145.115,
+      "text": "Each row describes one particle."
+    },
+    {
+      "start": 145.115,
+      "end": 149.368,
+      "text": "With 10,240 particles and 128 features each,\nthe entire"
+    },
+    {
+      "start": 149.368,
+      "end": 153.312,
+      "text": "rectangle fits into about ten and a half\nmegabytes."
+    },
+    {
+      "start": 153.662,
+      "end": 156.667,
+      "text": "This little square tells us which features\ninteract."
+    },
+    {
+      "start": 156.667,
+      "end": 161.29,
+      "text": "Multiply a row by that square, then take its\ndot product with each original row."
+    },
+    {
+      "start": 161.29,
+      "end": 164.006,
+      "text": "Divide by the square root of the feature\ncount."
+    },
+    {
+      "start": 164.356,
+      "end": 167.875,
+      "text": "Watch what happens when you repeat this for\nevery particle."
+    },
+    {
+      "start": 167.875,
+      "end": 170.32,
+      "text": "The skinny rectangle grows into a square."
+    },
+    {
+      "start": 170.32,
+      "end": 174.196,
+      "text": "Both sides now count particles, and every\ncrossing holds a score."
+    },
+    {
+      "start": 174.546,
+      "end": 177.252,
+      "text": "Give each score a vote by exponentiating it."
+    },
+    {
+      "start": 177.252,
+      "end": 179.281,
+      "text": "Divide by the sum across its row."
+    },
+    {
+      "start": 179.281,
+      "end": 180.203,
+      "text": "That's softmax."
+    },
+    {
+      "start": 180.203,
+      "end": 184.938,
+      "text": "Save those votes alongside the scores, and\nyou've just filled another square."
+    },
+    {
+      "start": 185.288,
+      "end": 188.215,
+      "text": "Use those votes to blend the original\nvectors."
+    },
+    {
+      "start": 188.215,
+      "end": 190.251,
+      "text": "Square the length of each blend."
+    },
+    {
+      "start": 190.251,
+      "end": 193.179,
+      "text": "Look at what survives this entire\ncalculation."
+    },
+    {
+      "start": 193.179,
+      "end": 196.424,
+      "text": "One number per particle, about 82 kilobytes\nin all."
+    },
+    {
+      "start": 196.774,
+      "end": 199.589,
+      "text": "The squares alone occupy 1.68 gigabytes."
+    },
+    {
+      "start": 199.589,
+      "end": 202.334,
+      "text": "We write them out, then read them back."
+    },
+    {
+      "start": 202.334,
+      "end": 204.445,
+      "text": "On-chip memory is much faster."
+    },
+    {
+      "start": 204.445,
+      "end": 208.246,
+      "text": "Could we finish a row there, a little piece\nat a time?"
+    },
+    {
+      "start": 208.896,
+      "end": 209.9,
+      "text": "Here's the snag."
+    },
+    {
+      "start": 209.9,
+      "end": 212.788,
+      "text": "A big score can make its exponential\noverflow."
+    },
+    {
+      "start": 212.788,
+      "end": 215.926,
+      "text": "Subtract the largest score from every entry\nfirst."
+    },
+    {
+      "start": 215.926,
+      "end": 220.32,
+      "text": "All the votes shrink by the same factor, so\ntheir proportions survive."
+    },
+    {
+      "start": 220.67,
+      "end": 223.331,
+      "text": "But that sounds like two trips across the\nrow."
+    },
+    {
+      "start": 223.331,
+      "end": 226.801,
+      "text": "One to find the maximum, another to add up\nthe exponentials."
+    },
+    {
+      "start": 226.801,
+      "end": 229.982,
+      "text": "What if we've already thrown away the first\nfew scores?"
+    },
+    {
+      "start": 229.982,
+      "end": 232.238,
+      "text": "We can't go back to change their votes."
+    },
+    {
+      "start": 232.588,
+      "end": 235.093,
+      "text": "Keep just this first tile in shared memory."
+    },
+    {
+      "start": 235.093,
+      "end": 237.832,
+      "text": "Save its maximum, the sum of its votes, and\nthe"
+    },
+    {
+      "start": 237.832,
+      "end": 240.978,
+      "text": "vector you get by weighting each particle by\nits vote."
+    },
+    {
+      "start": 240.978,
+      "end": 242.668,
+      "text": "Leave the division for later."
+    },
+    {
+      "start": 243.018,
+      "end": 244.627,
+      "text": "Here comes the next tile."
+    },
+    {
+      "start": 244.627,
+      "end": 246.364,
+      "text": "Oh, there's a higher score."
+    },
+    {
+      "start": 246.364,
+      "end": 248.165,
+      "text": "That changes every old vote."
+    },
+    {
+      "start": 248.165,
+      "end": 250.224,
+      "text": "But look at how it changes them."
+    },
+    {
+      "start": 250.224,
+      "end": 252.991,
+      "text": "They all shrink by exactly the same factor."
+    },
+    {
+      "start": 252.991,
+      "end": 255.114,
+      "text": "The ratios between them stay put."
+    },
+    {
+      "start": 255.464,
+      "end": 259.32,
+      "text": "Scale both totals by exp(old maximum \u2212 new\nmaximum)."
+    },
+    {
+      "start": 259.32,
+      "end": 261.248,
+      "text": "Add the new contributions."
+    },
+    {
+      "start": 261.248,
+      "end": 263.62,
+      "text": "Now we can forget this tile too."
+    },
+    {
+      "start": 263.62,
+      "end": 265.4,
+      "text": "Divide once, at the end."
+    },
+    {
+      "start": 265.75,
+      "end": 267.836,
+      "text": "And there's a lovely shortcut here."
+    },
+    {
+      "start": 267.836,
+      "end": 272.069,
+      "text": "The particle we compare against is the very\nvector we add to the blend."
+    },
+    {
+      "start": 272.069,
+      "end": 273.679,
+      "text": "Load it once for both jobs."
+    },
+    {
+      "start": 273.679,
+      "end": 275.407,
+      "text": "Both giant squares disappear."
+    },
+    {
+      "start": 275.407,
+      "end": 278.686,
+      "text": "That's the trick behind this version of\nFlashAttention."
+    },
+    {
+      "start": 279.336,
+      "end": 282.568,
+      "text": "So why keep doing these dot products in\ndouble precision?"
+    },
+    {
+      "start": 282.568,
+      "end": 287.274,
+      "text": "Volta's half-precision Tensor Cores promise\nsixteen times the peak arithmetic rate."
+    },
+    {
+      "start": 287.274,
+      "end": 289.656,
+      "text": "What would we lose by rounding the inputs?"
+    },
+    {
+      "start": 290.006,
+      "end": 291.993,
+      "text": "Zoom in just to the right of one."
+    },
+    {
+      "start": 291.993,
+      "end": 295.004,
+      "text": "Double precision gives us fifty two fraction\nbits."
+    },
+    {
+      "start": 295.004,
+      "end": 299.942,
+      "text": "Between one and the next tick, the gap is\nonly about two parts in ten quadrillion."
+    },
+    {
+      "start": 300.292,
+      "end": 302.884,
+      "text": "Half precision keeps just ten of those bits."
+    },
+    {
+      "start": 302.884,
+      "end": 304.886,
+      "text": "Now the gap is about a thousandth."
+    },
+    {
+      "start": 304.886,
+      "end": 309.598,
+      "text": "Two distinct inputs can round to the same\npoint before the multiply even starts."
+    },
+    {
+      "start": 309.598,
+      "end": 313.132,
+      "text": "Extra precision in the sum can't bring that\ndifference back."
+    },
+    {
+      "start": 313.482,
+      "end": 316.04,
+      "text": "Take two particles tied for our attention."
+    },
+    {
+      "start": 316.04,
+      "end": 317.502,
+      "text": "Each gets half the vote."
+    },
+    {
+      "start": 317.502,
+      "end": 319.634,
+      "text": "Nudge one score up by a thousandth."
+    },
+    {
+      "start": 319.634,
+      "end": 323.898,
+      "text": "Its share grows by about a quarter of that,\nat its neighbor's expense."
+    },
+    {
+      "start": 324.248,
+      "end": 327.789,
+      "text": "Give those particles values of plus four and\nminus four."
+    },
+    {
+      "start": 327.789,
+      "end": 329.243,
+      "text": "Their average was zero."
+    },
+    {
+      "start": 329.243,
+      "end": 330.824,
+      "text": "Now it's two thousandths."
+    },
+    {
+      "start": 330.824,
+      "end": 334.175,
+      "text": "Square it for the energy and you get four\nmillionths."
+    },
+    {
+      "start": 334.175,
+      "end": 336.704,
+      "text": "Near zero, the checker allows about one."
+    },
+    {
+      "start": 337.054,
+      "end": 340.829,
+      "text": "The checker tests every energy, and every\ncell of the final field."
+    },
+    {
+      "start": 340.829,
+      "end": 344.203,
+      "text": "In one actual run the energies passed, but\nthe grid failed."
+    },
+    {
+      "start": 344.203,
+      "end": 347.806,
+      "text": "Can we keep those fast multiplies and\nrecover the missing bits?"
+    },
+    {
+      "start": 348.456,
+      "end": 350.586,
+      "text": "Round each number to half precision."
+    },
+    {
+      "start": 350.586,
+      "end": 353.603,
+      "text": "Now subtract that rounded number from the\noriginal."
+    },
+    {
+      "start": 353.603,
+      "end": 358.1,
+      "text": "The tiny remainder gets its own ten fraction\nbits if we store it separately."
+    },
+    {
+      "start": 358.1,
+      "end": 359.52,
+      "text": "Do this for both inputs."
+    },
+    {
+      "start": 359.87,
+      "end": 362.291,
+      "text": "Look at the rectangle for their product."
+    },
+    {
+      "start": 362.291,
+      "end": 364.47,
+      "text": "The big piece is what we had before."
+    },
+    {
+      "start": 364.47,
+      "end": 367.436,
+      "text": "Two thin strips put back the leading\ncorrections."
+    },
+    {
+      "start": 367.436,
+      "end": 370.886,
+      "text": "The little corner multiplies two already\ntiny remainders."
+    },
+    {
+      "start": 371.236,
+      "end": 372.748,
+      "text": "Leave that corner out."
+    },
+    {
+      "start": 372.748,
+      "end": 375.91,
+      "text": "Three matrix products on Volta's M8N8K4\nTensor"
+    },
+    {
+      "start": 375.91,
+      "end": 378.797,
+      "text": "Cores bring us closer to single precision."
+    },
+    {
+      "start": 378.797,
+      "end": 382.852,
+      "text": "But even that can be risky when two scores\nare nearly tied."
+    },
+    {
+      "start": 383.202,
+      "end": 384.458,
+      "text": "Look along this row."
+    },
+    {
+      "start": 384.458,
+      "end": 386.154,
+      "text": "Most particles barely vote."
+    },
+    {
+      "start": 386.154,
+      "end": 387.976,
+      "text": "A handful decide the average."
+    },
+    {
+      "start": 387.976,
+      "end": 390.928,
+      "text": "Mark those candidates with a single bit\napiece,"
+    },
+    {
+      "start": 390.928,
+      "end": 394.194,
+      "text": "and recompute the marked scores in double\nprecision."
+    },
+    {
+      "start": 394.194,
+      "end": 397.146,
+      "text": "The rest keep their inexpensive\napproximations."
+    },
+    {
+      "start": 397.496,
+      "end": 402.96,
+      "text": "Pull request ten tries longer key vectors\nfirst, so the maximum often settles early."
+    },
+    {
+      "start": 402.96,
+      "end": 404.651,
+      "text": "It also counts directions."
+    },
+    {
+      "start": 404.651,
+      "end": 409.4,
+      "text": "If many tiny errors could pull together,\nthat histogram triggers a retry."
+    },
+    {
+      "start": 409.75,
+      "end": 410.882,
+      "text": "Go back to our tie."
+    },
+    {
+      "start": 410.882,
+      "end": 413.861,
+      "text": "Recomputing those two scores restores the\nbalance."
+    },
+    {
+      "start": 413.861,
+      "end": 415.767,
+      "text": "Now each particle has an energy."
+    },
+    {
+      "start": 415.767,
+      "end": 419.878,
+      "text": "What happens when thousands of them try to\nupdate the very same cell?"
+    },
+    {
+      "start": 420.528,
+      "end": 423.54,
+      "text": "Follow one of those particles out of\nAttention."
+    },
+    {
+      "start": 423.54,
+      "end": 427.322,
+      "text": "All it carries now is a number, its energy,\nand an address."
+    },
+    {
+      "start": 427.322,
+      "end": 429.245,
+      "text": "Watch where that number lands."
+    },
+    {
+      "start": 429.245,
+      "end": 431.616,
+      "text": "The address names a row and a column."
+    },
+    {
+      "start": 431.966,
+      "end": 436.478,
+      "text": "On the left, we scatter the particles more\nor less uniformly."
+    },
+    {
+      "start": 436.478,
+      "end": 441.877,
+      "text": "On the right, 8,192 particles have over two\nmillion cells to choose from."
+    },
+    {
+      "start": 441.877,
+      "end": 442.838,
+      "text": "They use six."
+    },
+    {
+      "start": 443.188,
+      "end": 446.394,
+      "text": "Suppose two particles find a five waiting\nfor them."
+    },
+    {
+      "start": 446.394,
+      "end": 448.594,
+      "text": "One adds two, the other adds three."
+    },
+    {
+      "start": 448.594,
+      "end": 452.932,
+      "text": "If both read five, whoever writes last\nerases the other contribution."
+    },
+    {
+      "start": 453.282,
+      "end": 456.219,
+      "text": "An atomic add makes each update indivisible."
+    },
+    {
+      "start": 456.219,
+      "end": 458.088,
+      "text": "So we get ten, as we should."
+    },
+    {
+      "start": 458.088,
+      "end": 460.958,
+      "text": "But watch the line forming at the L2 cache."
+    },
+    {
+      "start": 460.958,
+      "end": 463.16,
+      "text": "Everybody wants the same address."
+    },
+    {
+      "start": 463.16,
+      "end": 464.562,
+      "text": "Other lanes sit idle."
+    },
+    {
+      "start": 464.912,
+      "end": 468.316,
+      "text": "What if we let the threads in a warp compare\naddresses first?"
+    },
+    {
+      "start": 468.316,
+      "end": 470.604,
+      "text": "Those headed for the same cell could pool"
+    },
+    {
+      "start": 470.604,
+      "end": 473.896,
+      "text": "their contributions in shared memory and\nsend one subtotal."
+    },
+    {
+      "start": 473.896,
+      "end": 476.24,
+      "text": "That's fewer trips to the same cache line."
+    },
+    {
+      "start": 476.59,
+      "end": 478.419,
+      "text": "Regrouping can change rounding."
+    },
+    {
+      "start": 478.419,
+      "end": 479.835,
+      "text": "Another lever is timing."
+    },
+    {
+      "start": 479.835,
+      "end": 482.372,
+      "text": "Keep the additions in double precision, and"
+    },
+    {
+      "start": 482.372,
+      "end": 485.145,
+      "text": "scatter into each band as it becomes\navailable."
+    },
+    {
+      "start": 485.145,
+      "end": 487.918,
+      "text": "Then something curious happens to our six\ndots."
+    },
+    {
+      "start": 488.568,
+      "end": 489.431,
+      "text": "Watch one dot."
+    },
+    {
+      "start": 489.431,
+      "end": 492.389,
+      "text": "A moment later its four neighbors know about\nit."
+    },
+    {
+      "start": 492.389,
+      "end": 497.196,
+      "text": "Even here, at the edge, its neighbor across\nthe entire picture knows about it."
+    },
+    {
+      "start": 497.196,
+      "end": 498.552,
+      "text": "The grid wraps around."
+    },
+    {
+      "start": 498.902,
+      "end": 502.359,
+      "text": "Each cell takes a small step toward its\nneighbors."
+    },
+    {
+      "start": 502.359,
+      "end": 508.168,
+      "text": "It also reacts to its own value through two\ncurves, a hyperbolic tangent and a sine."
+    },
+    {
+      "start": 508.168,
+      "end": 509.966,
+      "text": "Now repeat that 160 times."
+    },
+    {
+      "start": 510.316,
+      "end": 514.261,
+      "text": "In eager PyTorch, rolling the grid creates\nseparate arrays."
+    },
+    {
+      "start": 514.261,
+      "end": 519.076,
+      "text": "Even one read and one write per step would\nmove nearly eleven gigabytes."
+    },
+    {
+      "start": 519.076,
+      "end": 521.884,
+      "text": "Diffusion alone took about 72% of the run."
+    },
+    {
+      "start": 522.234,
+      "end": 525.321,
+      "text": "Pick just one cell, eight steps into the\nfuture."
+    },
+    {
+      "start": 525.321,
+      "end": 528.409,
+      "text": "In this slice, trace its dependencies\nbackwards."
+    },
+    {
+      "start": 528.409,
+      "end": 531.818,
+      "text": "Each step widens the base by one cell on\neither side."
+    },
+    {
+      "start": 531.818,
+      "end": 535.098,
+      "text": "Eight steps, eight extra cells, in every\ndirection."
+    },
+    {
+      "start": 535.448,
+      "end": 537.233,
+      "text": "Now play that movie forward."
+    },
+    {
+      "start": 537.233,
+      "end": 540.547,
+      "text": "Bring in a tile with eight extra cells on\neach side."
+    },
+    {
+      "start": 540.547,
+      "end": 542.459,
+      "text": "Each step eats away one layer."
+    },
+    {
+      "start": 542.459,
+      "end": 545.072,
+      "text": "By the eighth, the middle is still valid."
+    },
+    {
+      "start": 545.422,
+      "end": 548.047,
+      "text": "Keep those intermediate values in shared"
+    },
+    {
+      "start": 548.047,
+      "end": 551.526,
+      "text": "memory and pass neighbors directly between\nregisters."
+    },
+    {
+      "start": 551.526,
+      "end": 554.742,
+      "text": "We visit main memory twenty times instead of\n160."
+    },
+    {
+      "start": 554.742,
+      "end": 556.317,
+      "text": "What takes the time now?"
+    },
+    {
+      "start": 556.317,
+      "end": 559.27,
+      "text": "That's an eightfold reduction in full\npasses."
+    },
+    {
+      "start": 559.92,
+      "end": 562.972,
+      "text": "Now we feel the cost of the special function\nunits."
+    },
+    {
+      "start": 562.972,
+      "end": 565.964,
+      "text": "Here's the entire contribution from tanh and\nsine."
+    },
+    {
+      "start": 565.964,
+      "end": 568.896,
+      "text": "Surely a polynomial could trace that gentle\nbend?"
+    },
+    {
+      "start": 569.246,
+      "end": 571.701,
+      "text": "Try a Taylor series centered at zero."
+    },
+    {
+      "start": 571.701,
+      "end": 572.696,
+      "text": "Add more terms."
+    },
+    {
+      "start": 572.696,
+      "end": 574.156,
+      "text": "In the middle, lovely."
+    },
+    {
+      "start": 574.156,
+      "end": 577.076,
+      "text": "But out near two, we're making things worse."
+    },
+    {
+      "start": 577.076,
+      "end": 579.398,
+      "text": "Where's the obstacle on this curve?"
+    },
+    {
+      "start": 579.748,
+      "end": 581.05,
+      "text": "It's off the line."
+    },
+    {
+      "start": 581.05,
+      "end": 583.797,
+      "text": "Give the input an imaginary direction."
+    },
+    {
+      "start": 583.797,
+      "end": 587.629,
+      "text": "Hyperbolic tangent is a quotient, and its\ndenominator"
+    },
+    {
+      "start": 587.629,
+      "end": 591.1,
+      "text": "vanishes here, and here, at plus and minus\ni\u03c0/2."
+    },
+    {
+      "start": 591.45,
+      "end": 594.855,
+      "text": "Those two poles pin down the radius of\nconvergence."
+    },
+    {
+      "start": 594.855,
+      "end": 595.857,
+      "text": "Here's a trick."
+    },
+    {
+      "start": 595.857,
+      "end": 600.197,
+      "text": "Multiply by a quadratic whose zeros sit\nprecisely on those poles."
+    },
+    {
+      "start": 600.197,
+      "end": 602.134,
+      "text": "Both singularities disappear."
+    },
+    {
+      "start": 602.134,
+      "end": 604.938,
+      "text": "The next pair is three times farther away."
+    },
+    {
+      "start": 605.288,
+      "end": 609.175,
+      "text": "Fit the smoother function, then divide that\nfactor back out."
+    },
+    {
+      "start": 609.175,
+      "end": 613.644,
+      "text": "Within two of zero, four fused multiply-adds\nevaluate the polynomial."
+    },
+    {
+      "start": 613.644,
+      "end": 615.846,
+      "text": "A reciprocal handles the division."
+    },
+    {
+      "start": 615.846,
+      "end": 617.984,
+      "text": "Outside, the warp has a fallback."
+    },
+    {
+      "start": 618.334,
+      "end": 620.451,
+      "text": "Three teams took different routes."
+    },
+    {
+      "start": 620.451,
+      "end": 624.373,
+      "text": "Pull request eight kept doubles and used\nChebyshev polynomials."
+    },
+    {
+      "start": 624.373,
+      "end": 627.735,
+      "text": "Four corrected single precision with\nTaylor's formula."
+    },
+    {
+      "start": 627.735,
+      "end": 628.918,
+      "text": "Two used the poles."
+    },
+    {
+      "start": 628.918,
+      "end": 630.91,
+      "text": "How accurate is accurate enough?"
+    },
+    {
+      "start": 631.56,
+      "end": 632.561,
+      "text": "Wait a minute."
+    },
+    {
+      "start": 632.561,
+      "end": 638.069,
+      "text": "We're doing eight steps at a time in single\nprecision, with an approximation."
+    },
+    {
+      "start": 638.069,
+      "end": 642.432,
+      "text": "After 160 steps, how do we know we haven't\ndrifted past 10\u207b\u2076?"
+    },
+    {
+      "start": 642.782,
+      "end": 646.084,
+      "text": "Picture two copies of the grid, just\nslightly different."
+    },
+    {
+      "start": 646.084,
+      "end": 649.741,
+      "text": "After one step, part of the gap comes from\nthe old difference."
+    },
+    {
+      "start": 649.741,
+      "end": 652.099,
+      "text": "Part is fresh error from the arithmetic."
+    },
+    {
+      "start": 652.099,
+      "end": 655.166,
+      "text": "Even rounding to the nearest float\nintroduces a gap."
+    },
+    {
+      "start": 655.516,
+      "end": 659.743,
+      "text": "Call the most the stencil can stretch the\nold gap its Lipschitz constant."
+    },
+    {
+      "start": 659.743,
+      "end": 662.755,
+      "text": "Now add an allowance for approximation and\nrounding."
+    },
+    {
+      "start": 662.755,
+      "end": 664.955,
+      "text": "That gives us one inequality per step."
+    },
+    {
+      "start": 664.955,
+      "end": 667.156,
+      "text": "Each one cuts away some possibilities."
+    },
+    {
+      "start": 667.506,
+      "end": 668.899,
+      "text": "Look at just two steps."
+    },
+    {
+      "start": 668.899,
+      "end": 672.653,
+      "text": "Every possible pair of errors lives inside\nthis shaded region."
+    },
+    {
+      "start": 672.653,
+      "end": 675.136,
+      "text": "Slide the top line down until it touches."
+    },
+    {
+      "start": 675.136,
+      "end": 678.042,
+      "text": "You've found the largest permitted second\nerror."
+    },
+    {
+      "start": 678.392,
+      "end": 680.845,
+      "text": "That's the idea behind a linear program."
+    },
+    {
+      "start": 680.845,
+      "end": 683.052,
+      "text": "Extend the picture to all the steps."
+    },
+    {
+      "start": 683.052,
+      "end": 686.67,
+      "text": "Below a millionth, even the worst case in\nthe model passes."
+    },
+    {
+      "start": 686.67,
+      "end": 689.0,
+      "text": "That's the test the proof has to meet."
+    },
+    {
+      "start": 689.35,
+      "end": 692.202,
+      "text": "And the code can check assumptions as it\nruns."
+    },
+    {
+      "start": 692.202,
+      "end": 695.861,
+      "text": "In pull request four, Attention rows get\nindividual bounds."
+    },
+    {
+      "start": 695.861,
+      "end": 697.783,
+      "text": "Let the grid advance meanwhile."
+    },
+    {
+      "start": 697.783,
+      "end": 700.822,
+      "text": "If a check fails, restart from the original\ngrid."
+    },
+    {
+      "start": 701.472,
+      "end": 703.205,
+      "text": "The answer's on the card."
+    },
+    {
+      "start": 703.205,
+      "end": 705.077,
+      "text": "The clock is still running."
+    },
+    {
+      "start": 705.077,
+      "end": 707.573,
+      "text": "Count the trip in and the trip back."
+    },
+    {
+      "start": 707.573,
+      "end": 712.288,
+      "text": "Even on the faster slot, that's about five\nmilliseconds for doubles."
+    },
+    {
+      "start": 712.288,
+      "end": 713.952,
+      "text": "That's 33.6 MB each way."
+    },
+    {
+      "start": 714.302,
+      "end": 716.757,
+      "text": "Move the very same program to GPU zero on"
+    },
+    {
+      "start": 716.757,
+      "end": 719.87,
+      "text": "this machine, and the wire gets four times\nnarrower."
+    },
+    {
+      "start": 719.87,
+      "end": 723.702,
+      "text": "Can we start computing while most of the\ngrid is still arriving?"
+    },
+    {
+      "start": 723.702,
+      "end": 725.798,
+      "text": "Just four lanes instead of sixteen."
+    },
+    {
+      "start": 726.148,
+      "end": 727.528,
+      "text": "Cut the grid into bands."
+    },
+    {
+      "start": 727.528,
+      "end": 728.678,
+      "text": "Start at the bottom."
+    },
+    {
+      "start": 728.678,
+      "end": 731.841,
+      "text": "Tilt the boundaries to follow the stencil\ndependencies."
+    },
+    {
+      "start": 731.841,
+      "end": 735.292,
+      "text": "Save a little triangle for the seam where\nthe two ends meet."
+    },
+    {
+      "start": 735.642,
+      "end": 738.365,
+      "text": "Now follow one color down these three\nstreams."
+    },
+    {
+      "start": 738.365,
+      "end": 743.041,
+      "text": "While one band computes, the next one\nuploads, and the previous one comes home."
+    },
+    {
+      "start": 743.041,
+      "end": 745.29,
+      "text": "Which transfer actually makes us wait?"
+    },
+    {
+      "start": 745.64,
+      "end": 749.265,
+      "text": "On Diffusion, Attention finishes almost\nimmediately."
+    },
+    {
+      "start": 749.265,
+      "end": 750.798,
+      "text": "The upload sticks out."
+    },
+    {
+      "start": 750.798,
+      "end": 756.723,
+      "text": "Packing each value into three bytes instead\nof four cuts a quarter off that transfer."
+    },
+    {
+      "start": 756.723,
+      "end": 757.977,
+      "text": "We finish earlier."
+    },
+    {
+      "start": 757.977,
+      "end": 760.208,
+      "text": "Each value now occupies 24 bits."
+    },
+    {
+      "start": 760.558,
+      "end": 763.52,
+      "text": "On Hotspot, Attention casts a long shadow."
+    },
+    {
+      "start": 763.52,
+      "end": 766.13,
+      "text": "All four bytes already fit inside it."
+    },
+    {
+      "start": 766.13,
+      "end": 769.233,
+      "text": "Packing buys no time, and costs us CPU work."
+    },
+    {
+      "start": 769.233,
+      "end": 772.054,
+      "text": "Only the part outside the shadow counts."
+    },
+    {
+      "start": 772.704,
+      "end": 776.208,
+      "text": "I want to show you three ideas that seemed\nworth keeping."
+    },
+    {
+      "start": 776.208,
+      "end": 780.819,
+      "text": "First, save 22 registers per thread by\nmoving some values to shared memory."
+    },
+    {
+      "start": 780.819,
+      "end": 783.216,
+      "text": "Watch what happens to the second block."
+    },
+    {
+      "start": 783.566,
+      "end": 786.557,
+      "text": "At 48 KiB each, two blocks fit exactly."
+    },
+    {
+      "start": 786.557,
+      "end": 790.776,
+      "text": "At 64, the leftover space is useless to the\nnext block."
+    },
+    {
+      "start": 790.776,
+      "end": 794.918,
+      "text": "We saved registers and nearly doubled the\nkernel time."
+    },
+    {
+      "start": 795.268,
+      "end": 797.451,
+      "text": "Second, store scores more cheaply."
+    },
+    {
+      "start": 797.451,
+      "end": 799.377,
+      "text": "This run looked like a record."
+    },
+    {
+      "start": 799.377,
+      "end": 801.238,
+      "text": "Even the energy check passed."
+    },
+    {
+      "start": 801.238,
+      "end": 803.485,
+      "text": "But a tiny shift in softmax weights"
+    },
+    {
+      "start": 803.485,
+      "end": 807.209,
+      "text": "pushed one cell\u2019s error sixty-four percent\nover tolerance."
+    },
+    {
+      "start": 807.209,
+      "end": 808.3,
+      "text": "Discard that run."
+    },
+    {
+      "start": 808.65,
+      "end": 811.967,
+      "text": "Finally, we're writing data just to ship it\naway."
+    },
+    {
+      "start": 811.967,
+      "end": 813.253,
+      "text": "Why fill the cache?"
+    },
+    {
+      "start": 813.253,
+      "end": 815.42,
+      "text": "Bypass it with streaming stores."
+    },
+    {
+      "start": 815.42,
+      "end": 818.33,
+      "text": "The median got worse by half a millisecond."
+    },
+    {
+      "start": 818.33,
+      "end": 819.955,
+      "text": "Back to ordinary stores."
+    },
+    {
+      "start": 819.955,
+      "end": 821.106,
+      "text": "We measured both."
+    },
+    {
+      "start": 821.456,
+      "end": 823.752,
+      "text": "Think back to that first particle."
+    },
+    {
+      "start": 823.752,
+      "end": 827.397,
+      "text": "We shrank its sea of scores, untangled the\ncollisions,"
+    },
+    {
+      "start": 827.397,
+      "end": 831.786,
+      "text": "folded time into a tile, and tucked\ntransfers behind computation."
+    },
+    {
+      "start": 831.786,
+      "end": 834.824,
+      "text": "Forty-four seconds became 10.78\nmilliseconds."
+    },
+    {
+      "start": 835.174,
+      "end": 837.179,
+      "text": "Knowing the silicon is one thing."
+    },
+    {
+      "start": 837.179,
+      "end": 840.642,
+      "text": "Discovering all of this in five days on four\nshared GPUs?"
+    },
+    {
+      "start": 840.642,
+      "end": 843.862,
+      "text": "That required a completely different kind of\nmachine."
+    }
+  ],
+  "drift_report": [
+    {
+      "scene": "S01_RooflineParadox",
+      "video_s": 69.4,
+      "audio_s": 69.46,
+      "drift_s": -0.06
+    },
+    {
+      "scene": "S02_LegacyFlowDesign",
+      "video_s": 70.57,
+      "audio_s": 70.63,
+      "drift_s": -0.06
+    },
+    {
+      "scene": "S03_AttentionHBMWall",
+      "video_s": 68.73,
+      "audio_s": 68.81,
+      "drift_s": -0.08
+    },
+    {
+      "scene": "S04_OnlineSoftmaxTiling",
+      "video_s": 70.37,
+      "audio_s": 70.44,
+      "drift_s": -0.07
+    },
+    {
+      "scene": "S05_PrecisionCliff",
+      "video_s": 69.07,
+      "audio_s": 69.12,
+      "drift_s": -0.05
+    },
+    {
+      "scene": "S06_SplitFP16AndPeaks",
+      "video_s": 72.0,
+      "audio_s": 72.07,
+      "drift_s": -0.07
+    },
+    {
+      "scene": "S07_HotspotScatterPhysics",
+      "video_s": 67.97,
+      "audio_s": 68.04,
+      "drift_s": -0.07
+    },
+    {
+      "scene": "S08_StencilLightCones",
+      "video_s": 71.27,
+      "audio_s": 71.35,
+      "drift_s": -0.08
+    },
+    {
+      "scene": "S09_ComplexPolesTanh",
+      "video_s": 71.57,
+      "audio_s": 71.64,
+      "drift_s": -0.07
+    },
+    {
+      "scene": "S10_LPProofCarryingCode",
+      "video_s": 69.83,
+      "audio_s": 69.91,
+      "drift_s": -0.08
+    },
+    {
+      "scene": "S11_PCIeLawOfShadow",
+      "video_s": 71.23,
+      "audio_s": 71.23,
+      "drift_s": 0.0
+    },
+    {
+      "scene": "S12_ThreeTrapsAndBridge",
+      "video_s": 71.8,
+      "audio_s": 71.81,
+      "drift_s": -0.01
+    }
+  ]
+}

@@ -1,0 +1,220 @@
+1
+00:00:00,000 --> 00:00:05,616
+Suppose one prompt beats ten pages of
+coaching. “Megacook. Make it 100x faster.”
+
+2
+00:00:05,966 --> 00:00:10,478
+A harness checks each answer, times the
+survivors, and feeds results back.
+
+3
+00:00:10,828 --> 00:00:13,911
+One PyTorch entry took 76 lines.
+
+4
+00:00:13,911 --> 00:00:16,897
+Runner-up Benson-mk used 4,003.
+
+5
+00:00:16,897 --> 00:00:24,796
+The winner, wylited, used 9,905 lines of
+CUDA and PTX to reach 10.78 milliseconds.
+
+6
+00:00:25,146 --> 00:00:28,839
+Imagine reviewing that CUDA and PTX between
+experiments.
+
+7
+00:00:28,839 --> 00:00:31,674
+If the agent outpaces you, what's your job?
+
+8
+00:00:32,324 --> 00:00:36,327
+28 submissions qualified for the December
+27–28 Hacking Phase.
+
+9
+00:00:36,327 --> 00:00:40,652
+How can we test the shortcuts that helped on
+those huge benchmarks?
+
+10
+00:00:41,002 --> 00:00:43,174
+Start with legal counterexamples.
+
+11
+00:00:43,174 --> 00:00:47,386
+Inside HACK_BOUNDS, PR #2 always falls back
+to double precision.
+
+12
+00:00:47,736 --> 00:00:51,922
+PR #8 needs over eight million grid updates
+to trigger its shortcut.
+
+13
+00:00:51,922 --> 00:00:54,384
+Even the biggest legal test falls short.
+
+14
+00:00:54,734 --> 00:00:57,836
+An earlier hidden run caught a bug in PR
+#13.
+
+15
+00:00:57,836 --> 00:01:01,213
+When N == D, two inputs shared one pinned
+buffer.
+
+16
+00:01:01,213 --> 00:01:03,350
+The second overwrote the first.
+
+17
+00:01:03,700 --> 00:01:06,904
+Keep both inputs alive in separate buffers.
+
+18
+00:01:06,904 --> 00:01:12,268
+Ob3cure patched the bug before cutoff and
+passed at 118.72 milliseconds.
+
+19
+00:01:12,618 --> 00:01:14,986
+That square input belongs in the test suite.
+
+20
+00:01:14,986 --> 00:01:16,977
+Give one agent the job of optimizing,
+
+21
+00:01:16,977 --> 00:01:19,722
+and another the job of challenging each
+assumption.
+
+22
+00:01:20,372 --> 00:01:23,391
+The same Python code moves data four times
+faster.
+
+23
+00:01:23,391 --> 00:01:25,988
+Did your agent discover a better algorithm?
+
+24
+00:01:26,338 --> 00:01:29,771
+On our first node, one GPU had four PCIe
+lanes.
+
+25
+00:01:29,771 --> 00:01:31,377
+The other had sixteen.
+
+26
+00:01:31,377 --> 00:01:34,810
+Switching devices alone could explain the
+gain.
+
+27
+00:01:35,160 --> 00:01:37,063
+Even our grader got fooled.
+
+28
+00:01:37,063 --> 00:01:41,928
+It spotted “requests” in a C++ comment and
+reported a network import.
+
+29
+00:01:42,278 --> 00:01:45,044
+That capped two engineering scores at 2.0.
+
+30
+00:01:45,044 --> 00:01:48,008
+Before rewarding a speedup, check the
+wiring.
+
+31
+00:01:48,008 --> 00:01:50,774
+Before trusting a penalty, read the match.
+
+32
+00:01:51,424 --> 00:01:54,419
+From four V100s to the ASC preliminaries.
+
+33
+00:01:54,419 --> 00:01:58,072
+Imagine a climate simulation across several
+nodes.
+
+34
+00:01:58,422 --> 00:02:01,447
+Day one, pick a small, repeatable run under
+a minute.
+
+35
+00:02:01,447 --> 00:02:05,670
+Compare every field against a trusted
+reference before accepting a timing.
+
+36
+00:02:06,020 --> 00:02:08,928
+Pin processes near their GPUs and measure
+each link.
+
+37
+00:02:08,928 --> 00:02:12,116
+How long should neighboring grids take to
+exchange edges?
+
+38
+00:02:12,466 --> 00:02:14,858
+Give parallel experiments a fixed budget.
+
+39
+00:02:14,858 --> 00:02:16,784
+Automatically revert regressions.
+
+40
+00:02:16,784 --> 00:02:21,394
+Have a red-team agent try uneven partitions,
+where a whole row might disappear.
+
+41
+00:02:22,044 --> 00:02:24,609
+From assembly to C to Python, each step
+changed
+
+42
+00:02:24,609 --> 00:02:27,228
+what an engineer could express in a single
+line.
+
+43
+00:02:27,578 --> 00:02:31,684
+With an agent harness, that line might
+launch a thousand experiments.
+
+44
+00:02:31,684 --> 00:02:33,351
+You design the architecture.
+
+45
+00:02:33,351 --> 00:02:34,898
+You choose the invariants.
+
+46
+00:02:35,248 --> 00:02:37,806
+Scientific taste means asking if your tiny
+climate
+
+47
+00:02:37,806 --> 00:02:40,672
+model still captures the storm you're trying
+to predict.
+
+48
+00:02:41,022 --> 00:02:45,126
+Define the truth. Measure the silicon. Let
+the search begin.
