@@ -6,138 +6,172 @@
 
 #include "legacyflow.h"
 
+#include <atomic>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <vector>
 
 namespace {
 
-static constexpr npy_intp POOL_MAX_SLOTS = 4;
-static constexpr npy_intp POOL_MAX_ELEMS = 16777216;  // 128 MiB per slot max
-static constexpr npy_intp POOL_PREALLOC_ELEMS = 4718592;  // 36 MiB per slot (4x = 144 MiB)
+static constexpr size_t MIN_PINNED_BYTES = 1u << 20;      // 1 MiB
+static constexpr size_t MAX_PINNED_BYTES = 256u << 20;    // 256 MiB
+static constexpr size_t PREALLOC_BYTES   = 36u << 20;     // 36 MiB (fits 2048x2048 f64)
+static constexpr size_t PREALLOC_COUNT   = 4;
+static constexpr size_t MAX_POOL_SLOTS   = 6;
+static constexpr const char* PINNED_CAP_NAME = "lf_pinned_out";
 
-static PyObject* g_pool_slots = nullptr;
+struct PinnedBuf {
+    void* ptr;
+    size_t cap_bytes;
+};
+
+static std::mutex g_pool_mtx;
 static std::mutex g_solve_mtx;
+static std::vector<PinnedBuf> g_free_pool;
+static std::atomic<bool> g_pool_alive{false};
+static std::vector<int64_t> g_coords_scratch;
 
-static inline void prefault_doubles(double* p, npy_intp n) {
-    for (npy_intp i = 0; i < n; i += 512) {
-        p[i] = 0.0;
+static inline bool is_pinned_disabled() {
+    const char* env = std::getenv("LF_NO_PINNED_OUT");
+    return (env != nullptr && env[0] == '1' && env[1] == '\0');
+}
+
+static inline void prefault_bytes(void* ptr, size_t nbytes) {
+    volatile char* p = static_cast<volatile char*>(ptr);
+    for (size_t off = 0; off < nbytes; off += 4096) {
+        p[off] = 0;
+    }
+    if (nbytes > 0) {
+        p[nbytes - 1] = 0;
     }
 }
 
-static inline PyObject* make_aligned_view(PyObject* raw_obj, npy_intp H, npy_intp W, bool incref_raw) {
-    PyArrayObject* raw_arr = reinterpret_cast<PyArrayObject*>(raw_obj);
-    uintptr_t addr = reinterpret_cast<uintptr_t>(PyArray_DATA(raw_arr));
-    uintptr_t pad_bytes = (64u - (addr & 63u)) & 63u;
-    void* aligned_ptr = reinterpret_cast<void*>(addr + pad_bytes);
-
-    npy_intp dims[2] = {H, W};
-    PyArray_Descr* descr = PyArray_DescrFromType(NPY_DOUBLE);
-    if (!descr) return nullptr;
-
-    PyObject* view = PyArray_NewFromDescr(
-        &PyArray_Type, descr, 2, dims, nullptr,
-        aligned_ptr, NPY_ARRAY_CARRAY, nullptr);
-    if (!view) return nullptr;
-
-    if (incref_raw) Py_INCREF(raw_obj);
-    if (PyArray_SetBaseObject(reinterpret_cast<PyArrayObject*>(view), raw_obj) < 0) {
-        Py_DECREF(view);
-        return nullptr;
+static void recycle_pinned_buf(void* ptr, size_t cap_bytes) {
+    if (!ptr) return;
+    if (!g_pool_alive.load(std::memory_order_acquire)) {
+        lf_free_pinned_output(ptr, cap_bytes);
+        return;
     }
-    return view;
+    PinnedBuf to_free{nullptr, 0};
+    {
+        std::lock_guard<std::mutex> lk(g_pool_mtx);
+        if (!g_pool_alive.load(std::memory_order_acquire)) {
+            to_free = {ptr, cap_bytes};
+        } else if (g_free_pool.size() < MAX_POOL_SLOTS) {
+            g_free_pool.push_back({ptr, cap_bytes});
+        } else {
+            size_t min_idx = 0;
+            for (size_t i = 1; i < g_free_pool.size(); ++i) {
+                if (g_free_pool[i].cap_bytes < g_free_pool[min_idx].cap_bytes) {
+                    min_idx = i;
+                }
+            }
+            if (cap_bytes > g_free_pool[min_idx].cap_bytes) {
+                to_free = g_free_pool[min_idx];
+                g_free_pool[min_idx] = {ptr, cap_bytes};
+            } else {
+                to_free = {ptr, cap_bytes};
+            }
+        }
+    }
+    if (to_free.ptr) {
+        lf_free_pinned_output(to_free.ptr, to_free.cap_bytes);
+    }
+}
+
+static void pinned_capsule_destructor(PyObject* cap) {
+    void* ptr = PyCapsule_GetPointer(cap, PINNED_CAP_NAME);
+    if (!ptr) {
+        PyErr_Clear();
+        return;
+    }
+    size_t cap_bytes = reinterpret_cast<size_t>(PyCapsule_GetContext(cap));
+    recycle_pinned_buf(ptr, cap_bytes);
 }
 
 // Caller MUST hold the GIL.
-static PyObject* alloc_aligned_grid_impl(npy_intp n_grid, npy_intp H, npy_intp W, PyObject** out_raw) {
-    const npy_intp need = n_grid + 8;
-    if (n_grid <= POOL_MAX_ELEMS && g_pool_slots != nullptr && PyList_Check(g_pool_slots)) {
-        const Py_ssize_t n_slots = PyList_GET_SIZE(g_pool_slots);
-        Py_ssize_t free_idx = -1;
-        npy_intp free_sz = -1;
-        for (Py_ssize_t i = 0; i < n_slots; ++i) {
-            PyObject* item = PyList_GET_ITEM(g_pool_slots, i);
-            if (Py_REFCNT(item) == 1 && PyArray_Check(item)) {
-                PyArrayObject* arr = reinterpret_cast<PyArrayObject*>(item);
-                if (PyArray_TYPE(arr) == NPY_DOUBLE && PyArray_ISCARRAY(arr)) {
-                    const npy_intp sz = PyArray_SIZE(arr);
-                    if (sz >= need) {
-                        PyObject* view = make_aligned_view(item, H, W, /*incref_raw=*/true);
-                        if (!view) return nullptr;
-                        if (out_raw) {
-                            Py_INCREF(item);
-                            *out_raw = item;
-                        }
-                        return view;
-                    }
-                    if (free_idx < 0 || sz < free_sz) {
-                        free_idx = i;
-                        free_sz = sz;
-                    }
+static PyObject* alloc_out_grid(npy_intp H, npy_intp W, int* out_pinned) {
+    npy_intp dims[2] = {H, W};
+    const size_t n_grid = static_cast<size_t>(H) * static_cast<size_t>(W);
+    const size_t nbytes = n_grid * sizeof(double);
+
+    if (is_pinned_disabled() || nbytes < MIN_PINNED_BYTES || nbytes > MAX_PINNED_BYTES) {
+        *out_pinned = 0;
+        return PyArray_EMPTY(2, dims, NPY_DOUBLE, 0);
+    }
+
+    void* ptr = nullptr;
+    size_t cap_bytes = 0;
+    {
+        std::lock_guard<std::mutex> lk(g_pool_mtx);
+        // Best-fit search among free pooled buffers (smallest cap_bytes >= nbytes).
+        size_t best_idx = g_free_pool.size();
+        for (size_t i = 0; i < g_free_pool.size(); ++i) {
+            if (g_free_pool[i].cap_bytes >= nbytes) {
+                if (best_idx == g_free_pool.size() ||
+                    g_free_pool[i].cap_bytes < g_free_pool[best_idx].cap_bytes) {
+                    best_idx = i;
                 }
             }
         }
-
-        npy_intp dim = need;
-        PyObject* raw_obj = PyArray_EMPTY(1, &dim, NPY_DOUBLE, 0);
-        if (!raw_obj) return nullptr;
-
-        if (n_slots < POOL_MAX_SLOTS) {
-            prefault_doubles(static_cast<double*>(PyArray_DATA(reinterpret_cast<PyArrayObject*>(raw_obj))), need);
-            if (PyList_Append(g_pool_slots, raw_obj) < 0) {
-                Py_DECREF(raw_obj);
-                return nullptr;
-            }
-            PyObject* view = make_aligned_view(raw_obj, H, W, /*incref_raw=*/true);
-            if (!view) {
-                Py_DECREF(raw_obj);
-                return nullptr;
-            }
-            if (out_raw) {
-                *out_raw = raw_obj;
-            } else {
-                Py_DECREF(raw_obj);
-            }
-            return view;
-        } else if (free_idx >= 0) {
-            prefault_doubles(static_cast<double*>(PyArray_DATA(reinterpret_cast<PyArrayObject*>(raw_obj))), need);
-            Py_INCREF(raw_obj);
-            if (PyList_SetItem(g_pool_slots, free_idx, raw_obj) < 0) {
-                Py_DECREF(raw_obj);
-                return nullptr;
-            }
-            PyObject* view = make_aligned_view(raw_obj, H, W, /*incref_raw=*/true);
-            if (!view) {
-                Py_DECREF(raw_obj);
-                return nullptr;
-            }
-            if (out_raw) {
-                *out_raw = raw_obj;
-            } else {
-                Py_DECREF(raw_obj);
-            }
-            return view;
+        if (best_idx < g_free_pool.size()) {
+            ptr = g_free_pool[best_idx].ptr;
+            cap_bytes = g_free_pool[best_idx].cap_bytes;
+            g_free_pool.erase(g_free_pool.begin() + static_cast<std::ptrdiff_t>(best_idx));
         } else {
-            PyObject* view = make_aligned_view(raw_obj, H, W, /*incref_raw=*/(out_raw != nullptr));
-            if (!view) {
-                Py_DECREF(raw_obj);
-                return nullptr;
+            ptr = lf_alloc_pinned_output(nbytes);
+            if (!ptr && !g_free_pool.empty()) {
+                for (const auto& b : g_free_pool) {
+                    lf_free_pinned_output(b.ptr, b.cap_bytes);
+                }
+                g_free_pool.clear();
+                ptr = lf_alloc_pinned_output(nbytes);
             }
-            if (out_raw) *out_raw = raw_obj;
-            return view;
+            if (ptr) {
+                cap_bytes = nbytes;
+            }
         }
     }
 
-    npy_intp dim = need;
-    PyObject* raw_obj = PyArray_EMPTY(1, &dim, NPY_DOUBLE, 0);
-    if (!raw_obj) return nullptr;
-    PyObject* view = make_aligned_view(raw_obj, H, W, /*incref_raw=*/(out_raw != nullptr));
-    if (!view) {
-        Py_DECREF(raw_obj);
+    if (!ptr) {
+        *out_pinned = 0;
+        return PyArray_EMPTY(2, dims, NPY_DOUBLE, 0);
+    }
+
+    PyObject* cap = PyCapsule_New(ptr, PINNED_CAP_NAME, pinned_capsule_destructor);
+    if (!cap) {
+        recycle_pinned_buf(ptr, cap_bytes);
         return nullptr;
     }
-    if (out_raw) *out_raw = raw_obj;
-    return view;
+    if (PyCapsule_SetContext(cap, reinterpret_cast<void*>(cap_bytes)) < 0) {
+        Py_DECREF(cap);
+        return nullptr;
+    }
+
+    PyArray_Descr* descr = PyArray_DescrFromType(NPY_DOUBLE);
+    if (!descr) {
+        Py_DECREF(cap);
+        return nullptr;
+    }
+
+    PyObject* arr = PyArray_NewFromDescr(
+        &PyArray_Type, descr, 2, dims, nullptr,
+        ptr, NPY_ARRAY_CARRAY, nullptr);
+    if (!arr) {
+        Py_DECREF(cap);
+        return nullptr;
+    }
+
+    // PyArray_SetBaseObject steals our reference to cap on both success and failure.
+    if (PyArray_SetBaseObject(reinterpret_cast<PyArrayObject*>(arr), cap) < 0) {
+        Py_DECREF(arr);
+        return nullptr;
+    }
+
+    *out_pinned = 1;
+    return arr;
 }
 
 static inline PyArrayObject* as_c_array_fast(PyObject* obj, int typenum, bool* owned) {
@@ -157,31 +191,18 @@ static inline PyArrayObject* as_c_array_fast(PyObject* obj, int typenum, bool* o
     return reinterpret_cast<PyArrayObject*>(converted);
 }
 
-static PyObject* py_alloc_aligned_grid(PyObject* /*self*/, PyObject* const* args, Py_ssize_t nargs) {
-    if (nargs != 3) {
-        PyErr_SetString(PyExc_TypeError, "_alloc_aligned_grid() takes exactly 3 arguments (n_grid, H, W)");
-        return nullptr;
+static PyObject* py_shutdown(PyObject* /*self*/, PyObject* /*args*/) {
+    g_pool_alive.store(false, std::memory_order_release);
+    std::vector<PinnedBuf> leftover;
+    {
+        std::lock_guard<std::mutex> lk(g_pool_mtx);
+        leftover.swap(g_free_pool);
     }
-    const npy_intp n_grid = PyLong_AsSsize_t(args[0]);
-    if (n_grid == -1 && PyErr_Occurred()) return nullptr;
-    const npy_intp H = PyLong_AsSsize_t(args[1]);
-    if (H == -1 && PyErr_Occurred()) return nullptr;
-    const npy_intp W = PyLong_AsSsize_t(args[2]);
-    if (W == -1 && PyErr_Occurred()) return nullptr;
-
-    PyObject* raw_obj = nullptr;
-    PyObject* view = alloc_aligned_grid_impl(n_grid, H, W, &raw_obj);
-    if (!view) return nullptr;
-
-    PyObject* tup = PyTuple_New(2);
-    if (!tup) {
-        Py_DECREF(raw_obj);
-        Py_DECREF(view);
-        return nullptr;
+    for (const auto& b : leftover) {
+        lf_free_pinned_output(b.ptr, b.cap_bytes);
     }
-    PyTuple_SET_ITEM(tup, 0, raw_obj);
-    PyTuple_SET_ITEM(tup, 1, view);
-    return tup;
+    lf_shutdown();
+    Py_RETURN_NONE;
 }
 
 static PyObject* py_solve(
@@ -254,6 +275,7 @@ static PyObject* py_solve(
     PyArrayObject* arr_M = nullptr;
     PyArrayObject* arr_grid = nullptr;
     PyArrayObject* arr_coords = nullptr;
+    const int32_t* coords_i32_ptr = nullptr;
 
     auto cleanup = [&]() {
         if (owned_P && arr_P) Py_DECREF(arr_P);
@@ -268,19 +290,46 @@ static PyObject* py_solve(
     if (!arr_M) { cleanup(); return nullptr; }
     arr_grid = as_c_array_fast(obj_grid, NPY_DOUBLE, &owned_grid);
     if (!arr_grid) { cleanup(); return nullptr; }
-    arr_coords = as_c_array_fast(obj_coords, NPY_INT64, &owned_coords);
-    if (!arr_coords) { cleanup(); return nullptr; }
 
-    if (PyArray_NDIM(arr_P) != 2 || PyArray_NDIM(arr_grid) != 2) {
+    // Fast path for contiguous int64 OR int32 coords without allocating a NumPy copy.
+    if (PyArray_Check(obj_coords)) {
+        PyArrayObject* carr = reinterpret_cast<PyArrayObject*>(obj_coords);
+        if (PyArray_ISCARRAY_RO(carr) && PyArray_ISNOTSWAPPED(carr)) {
+            const int ctype = PyArray_TYPE(carr);
+            if (ctype == NPY_INT64) {
+                arr_coords = carr;
+                owned_coords = false;
+            } else if (ctype == NPY_INT32) {
+                arr_coords = carr;
+                owned_coords = false;
+                coords_i32_ptr = static_cast<const int32_t*>(PyArray_DATA(carr));
+            }
+        }
+    }
+    if (!arr_coords) {
+        arr_coords = as_c_array_fast(obj_coords, NPY_INT64, &owned_coords);
+        if (!arr_coords) { cleanup(); return nullptr; }
+    }
+
+    if (PyArray_NDIM(arr_P) != 2 || PyArray_NDIM(arr_M) != 2 ||
+        PyArray_NDIM(arr_grid) != 2 || PyArray_NDIM(arr_coords) != 2) {
         cleanup();
-        PyErr_SetString(PyExc_ValueError, "P and grid must be 2D arrays");
+        PyErr_SetString(PyExc_ValueError, "Incompatible particle, metric, grid or coordinate dimensions");
         return nullptr;
     }
 
-    const int N = static_cast<int>(PyArray_DIM(arr_P, 0));
-    const int D = static_cast<int>(PyArray_DIM(arr_P, 1));
-    const int H = static_cast<int>(PyArray_DIM(arr_grid, 0));
-    const int W = static_cast<int>(PyArray_DIM(arr_grid, 1));
+    const npy_intp N = PyArray_DIM(arr_P, 0);
+    const npy_intp D = PyArray_DIM(arr_P, 1);
+    const npy_intp H = PyArray_DIM(arr_grid, 0);
+    const npy_intp W = PyArray_DIM(arr_grid, 1);
+
+    if (D == 0 || H == 0 || W == 0 ||
+        PyArray_DIM(arr_M, 0) != D || PyArray_DIM(arr_M, 1) != D ||
+        PyArray_DIM(arr_coords, 0) != N || PyArray_DIM(arr_coords, 1) != 2) {
+        cleanup();
+        PyErr_SetString(PyExc_ValueError, "Incompatible particle, metric, grid or coordinate dimensions");
+        return nullptr;
+    }
 
     const long steps_l = PyLong_AsLong(obj_steps);
     if (steps_l == -1 && PyErr_Occurred()) { cleanup(); return nullptr; }
@@ -289,8 +338,8 @@ static PyObject* py_solve(
     const double dt = PyFloat_AsDouble(obj_dt);
     if (dt == -1.0 && PyErr_Occurred()) { cleanup(); return nullptr; }
 
-    const npy_intp n_grid = static_cast<npy_intp>(H) * static_cast<npy_intp>(W);
-    PyObject* out_grid_obj = alloc_aligned_grid_impl(n_grid, H, W, nullptr);
+    int out_pinned = 0;
+    PyObject* out_grid_obj = alloc_out_grid(H, W, &out_pinned);
     if (!out_grid_obj) { cleanup(); return nullptr; }
 
     npy_intp dim_n = N;
@@ -304,7 +353,9 @@ static PyObject* py_solve(
     const double* P_ptr = static_cast<const double*>(PyArray_DATA(arr_P));
     const double* M_ptr = static_cast<const double*>(PyArray_DATA(arr_M));
     const double* grid_ptr = static_cast<const double*>(PyArray_DATA(arr_grid));
-    const int64_t* coords_ptr = static_cast<const int64_t*>(PyArray_DATA(arr_coords));
+    const int64_t* coords_i64_ptr = coords_i32_ptr
+        ? nullptr
+        : static_cast<const int64_t*>(PyArray_DATA(arr_coords));
     double* out_grid_ptr = static_cast<double*>(PyArray_DATA(reinterpret_cast<PyArrayObject*>(out_grid_obj)));
     double* out_energy_ptr = static_cast<double*>(PyArray_DATA(reinterpret_cast<PyArrayObject*>(out_energy_obj)));
 
@@ -312,10 +363,24 @@ static PyObject* py_solve(
     Py_BEGIN_ALLOW_THREADS
     {
         std::lock_guard<std::mutex> lk(g_solve_mtx);
-        rc = lf_solve(
+        const int64_t* coords_ptr = coords_i64_ptr;
+        if (coords_i32_ptr != nullptr) {
+            const size_t c_elems = static_cast<size_t>(N) * 2;
+            if (g_coords_scratch.size() < c_elems) {
+                g_coords_scratch.resize(c_elems);
+            }
+            int64_t* dst = g_coords_scratch.data();
+            for (size_t i = 0; i < c_elems; ++i) {
+                dst[i] = static_cast<int64_t>(coords_i32_ptr[i]);
+            }
+            coords_ptr = dst;
+        }
+        rc = lf_solve_ex(
             P_ptr, M_ptr, grid_ptr, coords_ptr,
-            N, D, H, W, steps, dt,
-            out_grid_ptr, out_energy_ptr);
+            static_cast<int>(N), static_cast<int>(D),
+            static_cast<int>(H), static_cast<int>(W),
+            steps, dt,
+            out_grid_ptr, out_energy_ptr, out_pinned);
     }
     Py_END_ALLOW_THREADS
 
@@ -324,7 +389,7 @@ static PyObject* py_solve(
     if (rc != 0) {
         Py_DECREF(out_grid_obj);
         Py_DECREF(out_energy_obj);
-        PyErr_Format(PyExc_RuntimeError, "lf_solve failed with code %d", rc);
+        PyErr_Format(PyExc_RuntimeError, "lf_solve_ex failed with code %d", rc);
         return nullptr;
     }
 
@@ -341,9 +406,9 @@ static PyObject* py_solve(
 
 static PyMethodDef LegacyFlowMethods[] = {
     {"solve", reinterpret_cast<PyCFunction>(py_solve), METH_FASTCALL | METH_KEYWORDS,
-     "Execute LegacyFlow solve directly via C-API."},
-    {"_alloc_aligned_grid", reinterpret_cast<PyCFunction>(py_alloc_aligned_grid), METH_FASTCALL,
-     "Allocate a 64B-aligned output grid view from the refcount-tracked pool."},
+     "Execute LegacyFlow solve directly via CPython/NumPy C-API with pinned output pool."},
+    {"shutdown", py_shutdown, METH_NOARGS,
+     "Release pooled pinned buffers and mark runtime inactive before exit."},
     {nullptr, nullptr, 0, nullptr}
 };
 
@@ -369,45 +434,19 @@ PyMODINIT_FUNC PyInit__legacyflow(void) {
     PyObject* m = PyModule_Create(&legacyflow_module);
     if (!m) return nullptr;
 
-    g_pool_slots = PyList_New(0);
-    if (!g_pool_slots) {
-        Py_DECREF(m);
-        return nullptr;
-    }
+    g_pool_alive.store(true, std::memory_order_release);
 
-    // Pre-allocate and pre-fault 4 aligned 36 MiB pool slots at import time
-    // (144 MiB total out of 8 GiB, untimed) to eliminate Trial 1-2 page-fault spikes.
-    const npy_intp pre_need = POOL_PREALLOC_ELEMS + 8;
-    for (npy_intp i = 0; i < POOL_MAX_SLOTS; ++i) {
-        npy_intp dim = pre_need;
-        PyObject* raw = PyArray_EMPTY(1, &dim, NPY_DOUBLE, 0);
-        if (!raw) {
-            Py_DECREF(g_pool_slots);
-            g_pool_slots = nullptr;
-            Py_DECREF(m);
-            return nullptr;
+    // Pre-allocate and pre-fault 2 x 36 MiB pinned output buffers at import time
+    // to eliminate Trial 1-2 cudaHostAlloc / page-fault spikes.
+    if (!is_pinned_disabled()) {
+        std::lock_guard<std::mutex> lk(g_pool_mtx);
+        g_free_pool.reserve(MAX_POOL_SLOTS);
+        for (size_t i = 0; i < PREALLOC_COUNT; ++i) {
+            void* ptr = lf_alloc_pinned_output(PREALLOC_BYTES);
+            if (!ptr) break;
+            prefault_bytes(ptr, PREALLOC_BYTES);
+            g_free_pool.push_back({ptr, PREALLOC_BYTES});
         }
-        prefault_doubles(static_cast<double*>(PyArray_DATA(reinterpret_cast<PyArrayObject*>(raw))), pre_need);
-        if (PyList_Append(g_pool_slots, raw) < 0) {
-            Py_DECREF(raw);
-            Py_DECREF(g_pool_slots);
-            g_pool_slots = nullptr;
-            Py_DECREF(m);
-            return nullptr;
-        }
-        Py_DECREF(raw);
-    }
-
-    Py_INCREF(g_pool_slots);
-    if (PyModule_AddObject(m, "_POOL_SLOTS", g_pool_slots) < 0) {
-        Py_DECREF(g_pool_slots);
-        Py_DECREF(m);
-        return nullptr;
-    }
-    if (PyModule_AddIntConstant(m, "_POOL_MAX_SLOTS", POOL_MAX_SLOTS) < 0 ||
-        PyModule_AddIntConstant(m, "_POOL_MAX_ELEMS", POOL_MAX_ELEMS) < 0) {
-        Py_DECREF(m);
-        return nullptr;
     }
 
     return m;
