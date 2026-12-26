@@ -60,9 +60,6 @@ Steady-state `public_bench` trials:
 - Trial 5: `6.82 ms`
 
 Median wall time on `public_bench`: **6.82 ms**
-
-Note: this 6.82 ms is the public benchmark result. Official leaderboard ranking uses the hidden large suite.
-
 Hack check:
 
 `python3 eval.py --verify-hack example_hack.npz --solution solution.py`
