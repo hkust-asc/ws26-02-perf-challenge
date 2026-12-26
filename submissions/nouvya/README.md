@@ -1,11 +1,6 @@
-# nouvya — LegacyFlow
-
-- **Environment:** `pytorch/2.6-cu124`
-- **Optimizations:**
-  - Phase 1: Replaced 4 nested loops with matmul `(P @ M) @ P.T / sqrt(D)` and stable `softmax`.
-  - Phase 2: Used CUDA `index_add_` to accumulate duplicate coordinates.
-  - Phase 3: Vectorized 2D 5-point reaction-diffusion (periodic boundaries) with PyTorch GPU tensors.
-- **Public test results (`v100_pcie`, `eval.py --suite public --trials 5`):**
-  - `smoke`, `public_small`, `public_medium`, `public_bench`: All PASS (max abs error `1.71e-13`, max rel error `1.24e-12`)
-  - `public_bench` median time: **6.16 ms**
-- **Note / AI tools:** AI assisted with vectorization and GPU porting. Verified `steps=0`, `N=0`, and duplicate coordinates (`--verify-hack` passed).
+- **Environment**: `python/3.12-sci` + `gcc/13` + `cuda/12.4`
+- **Changes**:
+  - Phase 1: Used `cuBLAS` (`cublasDgemm`) to compute `(P @ M) @ P.T / sqrt(D)` and `A @ P` with zero-copy row-major transpose, plus an FP64 `softmax` kernel with warp-shuffle reduction (`__shfl_xor_sync`).
+  - Phase 2: Used V100 native FP64 `atomicAdd` to accumulate particle energy into the grid, handling duplicate coordinates correctly.
+  - Phase 3: Wrote a shared-memory tiled (`32×8` + 1 halo) fused 2D 5-point periodic-boundary stencil kernel with ping-pong double buffering, removing `roll` overhead.
+- **Note / AI tools:** AI assisted with CUDA kernels and the `ctypes` interface. Passed `--verify-hack`.
