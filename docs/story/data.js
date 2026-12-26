@@ -1,13 +1,13 @@
 const filmEditions = {
   ep1: {
     full: { file: "ep1_full", seconds: 737, chapters: 7 },
-    quick: { file: "ep1", seconds: 189, chapters: 5 }
+    quick: { file: "ep1", seconds: 185, chapters: 5 }
   },
   ep2: {
-    full: { file: "ep2_full", seconds: 610, chapters: 6 },
-    quick: { file: "ep2", seconds: 220, chapters: 5 }
+    full: { file: "ep2_full", seconds: 604, chapters: 6 },
+    quick: { file: "ep2", seconds: 190, chapters: 5 }
   },
-  ep3: { preview: { file: "ep3", seconds: 380, chapters: 4 } }
+  ep3: { preview: { file: "ep3", seconds: 363, chapters: 4 } }
 };
 
 const stages = [

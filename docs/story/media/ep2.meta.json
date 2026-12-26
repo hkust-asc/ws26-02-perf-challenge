@@ -2,327 +2,327 @@
   "episode": "ep2",
   "title": "The .bash_history Inverse Law",
   "subtitle": "Operation LegacyFlow \u2022 Episode 2",
-  "duration": 220.16,
-  "file_bytes": 7591277,
+  "duration": 189.74,
+  "file_bytes": 6761188,
   "chapters": [
     {
       "title": "The Empty History Paradox",
       "scene_class": "S1_ClusterMystery",
       "start": 0.0,
-      "duration": 60.44
+      "duration": 55.04
     },
     {
       "title": "Four Tiers on a Log Cliff",
       "scene_class": "S2_InverseLawPlot",
-      "start": 60.44,
-      "duration": 48.38
+      "start": 55.04,
+      "duration": 33.46
     },
     {
       "title": "Anatomy of a Hillclimb Harness",
       "scene_class": "S3_HarnessAnatomy",
-      "start": 108.82,
-      "duration": 40.85
+      "start": 88.5,
+      "duration": 35.11
     },
     {
       "title": "Scaling One Loop to a Swarm",
       "scene_class": "S4_SwarmHillclimb",
-      "start": 149.67,
-      "duration": 46.61
+      "start": 123.61,
+      "duration": 37.83
     },
     {
       "title": "Feedback Rate Beats Hand-Coding",
       "scene_class": "S5_LoopSpeedWins",
-      "start": 196.28,
-      "duration": 23.88
+      "start": 161.44,
+      "duration": 28.3
     }
   ],
   "captions": [
     {
       "start": 0.0,
-      "end": 8.04,
+      "end": 8.88,
       "text": "Of 34 signups, 33 accounts shared four Tesla\nV100s. They ran 3,660 Slurm jobs."
     },
     {
-      "start": 8.49,
-      "end": 13.693,
+      "start": 9.33,
+      "end": 13.278,
       "text": "Picture the winner\u2019s .bash_history on the\nlogin node."
     },
     {
-      "start": 13.693,
-      "end": 18.11,
+      "start": 13.278,
+      "end": 16.63,
       "text": "How many profiling commands would you\nexpect?"
     },
     {
-      "start": 18.66,
-      "end": 23.621,
+      "start": 17.18,
+      "end": 23.57,
       "text": "At 10.78 milliseconds, first place led the\nfield."
     },
     {
-      "start": 23.621,
-      "end": 25.545,
+      "start": 23.57,
+      "end": 26.048,
       "text": "6,481 SSH sessions."
     },
     {
-      "start": 25.545,
-      "end": 27.266,
+      "start": 26.048,
+      "end": 28.265,
       "text": "Lines of history?"
     },
     {
-      "start": 27.266,
-      "end": 28.38,
+      "start": 28.265,
+      "end": 29.7,
       "text": "Just three."
     },
     {
-      "start": 28.93,
-      "end": 38.112,
+      "start": 30.25,
+      "end": 37.194,
       "text": "Second place opened 1,460 sessions \u2014 zero\nlines of history."
     },
     {
-      "start": 38.112,
-      "end": 39.98,
+      "start": 37.194,
+      "end": 38.607,
       "text": "Third place?"
     },
     {
-      "start": 39.98,
-      "end": 42.47,
+      "start": 38.607,
+      "end": 40.49,
       "text": "Just five lines."
     },
     {
-      "start": 42.97,
-      "end": 45.352,
+      "start": 40.99,
+      "end": 43.594,
       "text": "Try sending a command directly over SSH."
     },
     {
-      "start": 45.352,
-      "end": 48.33,
+      "start": 43.594,
+      "end": 46.85,
       "text": "Bash runs it without opening an interactive\nshell."
     },
     {
-      "start": 48.73,
-      "end": 56.073,
+      "start": 47.25,
+      "end": 51.943,
       "text": "An AI agent on your laptop could run\nthousands of experiments that way."
     },
     {
-      "start": 56.073,
-      "end": 59.59,
+      "start": 51.943,
+      "end": 54.19,
       "text": "The history file could stay empty."
     },
     {
-      "start": 60.44,
-      "end": 63.855,
+      "start": 55.04,
+      "end": 57.377,
       "text": "Plot all 28 passing entries."
     },
     {
-      "start": 63.855,
-      "end": 66.782,
+      "start": 57.377,
+      "end": 59.381,
       "text": "More history goes right."
     },
     {
-      "start": 66.782,
-      "end": 71.66,
+      "start": 59.381,
+      "end": 62.72,
       "text": "Each big step down cuts runtime tenfold."
     },
     {
-      "start": 72.06,
-      "end": 76.54,
+      "start": 63.12,
+      "end": 66.144,
       "text": "Two NumPy entries take about 53 seconds."
     },
     {
-      "start": 76.54,
-      "end": 83.26,
+      "start": 66.144,
+      "end": 70.68,
       "text": "Nine of ten PyTorch entries form a shelf\nnear half a second."
     },
     {
-      "start": 83.71,
-      "end": 89.285,
+      "start": 71.13,
+      "end": 75.182,
       "text": "Fourteen CUDA entries finish in under 100\nmilliseconds."
     },
     {
-      "start": 89.285,
-      "end": 92.833,
+      "start": 75.182,
+      "end": 77.761,
       "text": "Drop from that shelf to the winner."
     },
     {
-      "start": 92.833,
-      "end": 95.57,
+      "start": 77.761,
+      "end": 79.75,
       "text": "That\u2019s a fiftyfold speedup."
     },
     {
-      "start": 96.07,
-      "end": 103.578,
+      "start": 80.25,
+      "end": 84.919,
       "text": "Six of the fastest seven logged eight lines\nor fewer."
     },
     {
-      "start": 103.578,
-      "end": 107.97,
+      "start": 84.919,
+      "end": 87.65,
       "text": "Why does fourth place have 186?"
     },
     {
-      "start": 108.82,
-      "end": 111.135,
+      "start": 88.5,
+      "end": 91.581,
       "text": "Imagine giving an agent a stopwatch."
     },
     {
-      "start": 111.135,
-      "end": 114.8,
+      "start": 91.581,
+      "end": 96.46,
       "text": "How do you stop it winning by returning the\nwrong answer?"
     },
     {
-      "start": 115.3,
-      "end": 116.966,
+      "start": 96.96,
+      "end": 98.473,
       "text": "Use the spec as a referee."
     },
     {
-      "start": 116.966,
-      "end": 120.425,
+      "start": 98.473,
+      "end": 101.616,
       "text": "Compare each result with a double-precision\nreference."
     },
     {
-      "start": 120.425,
-      "end": 123.82,
+      "start": 101.616,
+      "end": 104.7,
       "text": "Miss the tolerance, and the patch goes\nstraight back."
     },
     {
-      "start": 124.22,
-      "end": 126.71,
+      "start": 105.1,
+      "end": 106.902,
       "text": "Now time the survivors."
     },
     {
-      "start": 126.71,
-      "end": 130.932,
+      "start": 106.902,
+      "end": 109.958,
       "text": "Undo slower edits and keep faster ones."
     },
     {
-      "start": 130.932,
-      "end": 136.02,
+      "start": 109.958,
+      "end": 113.64,
       "text": "Each guess starts from the best version so\nfar."
     },
     {
-      "start": 136.47,
-      "end": 140.934,
+      "start": 114.09,
+      "end": 117.229,
       "text": "That loop is a hillclimbing harness."
     },
     {
-      "start": 140.934,
-      "end": 148.87,
+      "start": 117.229,
+      "end": 122.81,
       "text": "For the top entry, 89% of 1,484 jobs\nfinished in under a minute."
     },
     {
-      "start": 149.67,
-      "end": 154.176,
+      "start": 123.61,
+      "end": 128.46,
       "text": "Our demonstration run mixed interactive\nsetup with remote commands."
     },
     {
-      "start": 154.176,
-      "end": 157.27,
+      "start": 128.46,
+      "end": 131.79,
       "text": "Just 32 human prompts set five models to\nwork."
     },
     {
-      "start": 157.72,
-      "end": 168.88,
+      "start": 132.24,
+      "end": 139.28,
       "text": "Behind those prompts were nearly 9,000\ncommands, 962 edits and 1.88 billion tokens."
     },
     {
-      "start": 169.33,
-      "end": 170.793,
+      "start": 139.73,
+      "end": 141.302,
       "text": "Let the guesses branch."
     },
     {
-      "start": 170.793,
-      "end": 173.528,
+      "start": 141.302,
+      "end": 144.24,
       "text": "Can we split the precision on Tensor Cores?"
     },
     {
-      "start": 173.528,
-      "end": 176.264,
+      "start": 144.24,
+      "end": 147.178,
       "text": "Reuse a whole cone of earlier calculations?"
     },
     {
-      "start": 176.264,
-      "end": 178.49,
+      "start": 147.178,
+      "end": 149.57,
       "text": "Pack each transfer into fewer bits?"
     },
     {
-      "start": 178.94,
-      "end": 182.221,
+      "start": 150.02,
+      "end": 152.126,
       "text": "Most paths lead nowhere."
     },
     {
-      "start": 182.221,
-      "end": 189.192,
+      "start": 152.126,
+      "end": 156.603,
       "text": "Merge the ideas that work together, and test\nagain."
     },
     {
-      "start": 189.192,
-      "end": 195.48,
+      "start": 156.603,
+      "end": 160.64,
       "text": "Our run went from 560.7 milliseconds to\n14.68."
     },
     {
-      "start": 196.28,
-      "end": 199.389,
+      "start": 161.44,
+      "end": 164.965,
       "text": "Forget memorizing CUDA syntax for a moment."
     },
     {
-      "start": 199.389,
-      "end": 202.86,
+      "start": 164.965,
+      "end": 168.9,
       "text": "How many ideas can you test reliably in an\nhour?"
     },
     {
-      "start": 203.36,
-      "end": 204.723,
+      "start": 169.4,
+      "end": 171.101,
       "text": "That\u2019s your feedback rate."
     },
     {
-      "start": 204.723,
-      "end": 208.76,
+      "start": 171.101,
+      "end": 176.14,
       "text": "Even a failed experiment earns its keep if\nthe next guess can use the answer."
     },
     {
-      "start": 209.26,
-      "end": 212.785,
+      "start": 176.64,
+      "end": 180.957,
       "text": "And that brings us to the hardest question\nof all."
     },
     {
-      "start": 212.785,
-      "end": 215.605,
+      "start": 180.957,
+      "end": 184.41,
       "text": "If one prompt plus a tight harness beats"
     },
     {
-      "start": 215.605,
-      "end": 219.06,
+      "start": 184.41,
+      "end": 188.64,
       "text": "years of hand-tuning, what is left for the\nhuman?"
     }
   ],
   "drift_report": [
     {
       "scene": "S1_ClusterMystery",
-      "video_s": 60.4,
-      "audio_s": 60.44,
+      "video_s": 55.0,
+      "audio_s": 55.04,
       "drift_s": -0.04
     },
     {
       "scene": "S2_InverseLawPlot",
-      "video_s": 48.33,
-      "audio_s": 48.38,
-      "drift_s": -0.05
+      "video_s": 33.4,
+      "audio_s": 33.46,
+      "drift_s": -0.06
     },
     {
       "scene": "S3_HarnessAnatomy",
-      "video_s": 40.8,
-      "audio_s": 40.85,
-      "drift_s": -0.05
-    },
-    {
-      "scene": "S4_SwarmHillclimb",
-      "video_s": 46.57,
-      "audio_s": 46.61,
+      "video_s": 35.07,
+      "audio_s": 35.11,
       "drift_s": -0.04
     },
     {
+      "scene": "S4_SwarmHillclimb",
+      "video_s": 37.77,
+      "audio_s": 37.83,
+      "drift_s": -0.06
+    },
+    {
       "scene": "S5_LoopSpeedWins",
-      "video_s": 23.87,
-      "audio_s": 23.88,
-      "drift_s": -0.01
+      "video_s": 28.27,
+      "audio_s": 28.3,
+      "drift_s": -0.03
     }
   ]
 }

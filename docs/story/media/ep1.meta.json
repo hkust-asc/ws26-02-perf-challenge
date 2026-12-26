@@ -2,277 +2,277 @@
   "episode": "ep1",
   "title": "Why a 112-TFLOPS GPU Waits",
   "subtitle": "Operation LegacyFlow \u00b7 Episode 1",
-  "duration": 188.69,
-  "file_bytes": 8246573,
+  "duration": 184.89,
+  "file_bytes": 8020274,
   "chapters": [
     {
       "title": "The 4,109\u00d7 Gap",
       "scene_class": "S1_TheParadox",
       "start": 0.0,
-      "duration": 35.89
+      "duration": 39.73
     },
     {
       "title": "Three Equations, One Pipeline",
       "scene_class": "S2_ThreeEquations",
-      "start": 35.89,
-      "duration": 43.23
+      "start": 39.73,
+      "duration": 36.11
     },
     {
       "title": "Tensor Cores vs. 10\u207b\u2076 Truth",
       "scene_class": "S3_PrecisionSplit",
-      "start": 79.12,
-      "duration": 34.47
+      "start": 75.84,
+      "duration": 36.19
     },
     {
       "title": "Memory Walls & Light Cones",
       "scene_class": "S4_LightCones",
-      "start": 113.59,
-      "duration": 40.42
+      "start": 112.03,
+      "duration": 39.68
     },
     {
       "title": "The Hidden Wire",
       "scene_class": "S5_PCIeShadow",
-      "start": 154.01,
-      "duration": 34.68
+      "start": 151.71,
+      "duration": 33.18
     }
   ],
   "captions": [
     {
       "start": 0.0,
-      "end": 5.613,
+      "end": 5.533,
       "text": "A Tesla V100 can do 112 trillion half-\nprecision operations a second."
     },
     {
-      "start": 5.613,
-      "end": 8.42,
+      "start": 5.533,
+      "end": 8.3,
       "text": "So why would you catch it waiting?"
     },
     {
-      "start": 8.97,
-      "end": 12.857,
+      "start": 8.85,
+      "end": 12.881,
       "text": "About 70 lines of Python describe\nLegacyFlow."
     },
     {
-      "start": 12.857,
-      "end": 17.09,
+      "start": 12.881,
+      "end": 17.27,
       "text": "Our NumPy baseline takes 44.3 seconds on the\nCPU."
     },
     {
-      "start": 17.49,
-      "end": 24.55,
+      "start": 17.67,
+      "end": 26.93,
       "text": "PyTorch on the GPU takes about 550\nmilliseconds. Custom CUDA takes just 10.78."
     },
     {
-      "start": 25.05,
-      "end": 28.528,
+      "start": 27.43,
+      "end": 31.414,
       "text": "Where did that 4,109-fold speedup come from?"
     },
     {
-      "start": 28.528,
-      "end": 35.09,
+      "start": 31.414,
+      "end": 38.93,
       "text": "Follow one particle as it weighs neighbors,\ndeposits energy, and sets off a ripple."
     },
     {
-      "start": 35.89,
-      "end": 39.486,
+      "start": 39.73,
+      "end": 43.504,
       "text": "Our particle scores every particle,\nincluding itself."
     },
     {
-      "start": 39.486,
-      "end": 43.15,
+      "start": 43.504,
+      "end": 47.35,
       "text": "Do that for every row, and suddenly you have\na square."
     },
     {
-      "start": 43.55,
-      "end": 49.916,
+      "start": 47.75,
+      "end": 52.601,
       "text": "Storing scores and attention weights takes\nnearly 1.6 GiB."
     },
     {
-      "start": 49.916,
-      "end": 56.83,
+      "start": 52.601,
+      "end": 57.87,
       "text": "Instead, fold each tile into a running\naverage, then forget it."
     },
     {
-      "start": 57.28,
-      "end": 61.242,
+      "start": 58.32,
+      "end": 61.89,
       "text": "The squared length of that average gives our\nparticle its energy."
     },
     {
-      "start": 61.242,
-      "end": 64.96,
+      "start": 61.89,
+      "end": 65.24,
       "text": "Here, thousands of particles pour theirs\ninto just six cells."
     },
     {
-      "start": 65.36,
-      "end": 69.797,
+      "start": 65.64,
+      "end": 68.858,
       "text": "Each cell consults its four neighbors."
     },
     {
-      "start": 69.797,
-      "end": 78.32,
+      "start": 68.858,
+      "end": 75.04,
       "text": "At the left edge, its missing neighbor lives\nall the way across the grid."
     },
     {
-      "start": 79.12,
-      "end": 80.905,
+      "start": 75.84,
+      "end": 77.699,
       "text": "Those scores are matrix products."
     },
     {
-      "start": 80.905,
-      "end": 83.392,
+      "start": 77.699,
+      "end": 80.289,
       "text": "Here, half-precision Tensor Cores have\nsixteen"
     },
     {
-      "start": 83.392,
-      "end": 85.88,
+      "start": 80.289,
+      "end": 82.88,
       "text": "times the peak throughput of double\nprecision."
     },
     {
-      "start": 86.28,
-      "end": 91.877,
+      "start": 83.28,
+      "end": 89.957,
       "text": "Near one, consecutive half-precision numbers\nsit about a thousandth apart."
     },
     {
-      "start": 91.877,
-      "end": 96.34,
+      "start": 89.957,
+      "end": 95.28,
       "text": "Near zero, the checker allows roughly a\nmillionth of error."
     },
     {
-      "start": 96.84,
-      "end": 99.366,
+      "start": 95.78,
+      "end": 98.139,
       "text": "Zoom in on what rounding threw away."
     },
     {
-      "start": 99.366,
-      "end": 104.7,
+      "start": 98.139,
+      "end": 103.12,
       "text": "The leftover gets its own half-precision\nnumber, with a fresh set of digits."
     },
     {
-      "start": 105.15,
-      "end": 107.883,
+      "start": 103.57,
+      "end": 106.31,
       "text": "Use both pieces in the fast matrix products."
     },
     {
-      "start": 107.883,
-      "end": 112.79,
+      "start": 106.31,
+      "end": 111.23,
       "text": "Then revisit sharp peaks in double precision\nto bring the error under the line."
     },
     {
-      "start": 113.59,
-      "end": 118.572,
+      "start": 112.03,
+      "end": 117.376,
       "text": "Picture the grid traveling to memory and\nback, 160 times."
     },
     {
-      "start": 118.572,
-      "end": 123.99,
+      "start": 117.376,
+      "end": 123.19,
       "text": "Even at 900 gigabytes a second, arithmetic\ncan end up waiting."
     },
     {
-      "start": 124.44,
-      "end": 127.218,
+      "start": 123.64,
+      "end": 126.931,
       "text": "Trace one cell\u2019s dependencies backward."
     },
     {
-      "start": 127.218,
-      "end": 131.92,
+      "start": 126.931,
+      "end": 132.5,
       "text": "Each step adds just one layer of neighbors,\ndrawing a little cone."
     },
     {
-      "start": 132.32,
-      "end": 136.708,
+      "start": 132.9,
+      "end": 135.979,
       "text": "Load that footprint into fast on-chip\nmemory."
     },
     {
-      "start": 136.708,
-      "end": 144.12,
+      "start": 135.979,
+      "end": 141.18,
       "text": "Each step spends one outer layer, so several\nsteps cost just one write back."
     },
     {
-      "start": 144.57,
-      "end": 146.861,
+      "start": 141.63,
+      "end": 144.091,
       "text": "Even the reaction term has a twist."
     },
     {
-      "start": 146.861,
-      "end": 149.937,
+      "start": 144.091,
+      "end": 147.395,
       "text": "Two imaginary poles limit the Taylor series\nfor"
     },
     {
-      "start": 149.937,
-      "end": 153.21,
+      "start": 147.395,
+      "end": 150.91,
       "text": "hyperbolic tangent, so try a ratio of\npolynomials."
     },
     {
-      "start": 154.01,
-      "end": 156.143,
+      "start": 151.71,
+      "end": 154.103,
       "text": "The grid has to reach the GPU."
     },
     {
-      "start": 156.143,
-      "end": 160.55,
+      "start": 154.103,
+      "end": 159.05,
       "text": "In a narrower slot, that trip takes almost\nfour times as long."
     },
     {
-      "start": 161.0,
-      "end": 166.127,
+      "start": 159.5,
+      "end": 162.772,
       "text": "Upload the grid while the GPU computes\nattention."
     },
     {
-      "start": 166.127,
-      "end": 173.66,
+      "start": 162.772,
+      "end": 167.58,
       "text": "In Diffusion, the upload takes longer, so\npacking 32 bits into 24 helps."
     },
     {
-      "start": 174.06,
-      "end": 178.366,
+      "start": 167.98,
+      "end": 172.552,
       "text": "In Hotspot, the transfer already fits in the\nshadow of the computation."
     },
     {
-      "start": 178.366,
-      "end": 181.52,
+      "start": 172.552,
+      "end": 175.9,
       "text": "Shortening it saves nothing, and packing\ncosts time."
     },
     {
-      "start": 182.02,
-      "end": 184.268,
+      "start": 176.4,
+      "end": 179.376,
       "text": "Which wait can you actually shorten?"
     },
     {
-      "start": 184.268,
-      "end": 187.64,
+      "start": 179.376,
+      "end": 183.84,
       "text": "And how did students figure all this out in\nfive days?"
     }
   ],
   "drift_report": [
     {
       "scene": "S1_TheParadox",
-      "video_s": 35.83,
-      "audio_s": 35.89,
-      "drift_s": -0.06
+      "video_s": 39.63,
+      "audio_s": 39.73,
+      "drift_s": -0.1
     },
     {
       "scene": "S2_ThreeEquations",
-      "video_s": 43.1,
-      "audio_s": 43.23,
-      "drift_s": -0.13
+      "video_s": 36.1,
+      "audio_s": 36.11,
+      "drift_s": -0.01
     },
     {
       "scene": "S3_PrecisionSplit",
-      "video_s": 34.43,
-      "audio_s": 34.47,
-      "drift_s": -0.04
+      "video_s": 36.2,
+      "audio_s": 36.19,
+      "drift_s": 0.01
     },
     {
       "scene": "S4_LightCones",
-      "video_s": 40.4,
-      "audio_s": 40.42,
-      "drift_s": -0.02
+      "video_s": 39.76,
+      "audio_s": 39.68,
+      "drift_s": 0.08
     },
     {
       "scene": "S5_PCIeShadow",
-      "video_s": 34.6,
-      "audio_s": 34.68,
-      "drift_s": -0.08
+      "video_s": 33.13,
+      "audio_s": 33.18,
+      "drift_s": -0.05
     }
   ]
 }

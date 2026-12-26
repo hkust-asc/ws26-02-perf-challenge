@@ -2,724 +2,724 @@
   "episode": "ep2_full",
   "title": "The Empty Terminal Paradox",
   "subtitle": "How Automated Verification Harnesses Beat Hand-Coding",
-  "duration": 610.07,
-  "file_bytes": 23553000,
+  "duration": 604.05,
+  "file_bytes": 23277415,
   "chapters": [
     {
       "title": "The Empty Terminal Paradox",
       "scene_class": "C01_EmptyTerminalHook",
       "start": 0.0,
-      "duration": 88.65
+      "duration": 82.63
     },
     {
       "title": "The Four Method Tiers",
       "scene_class": "C02_FourMethodTiers",
-      "start": 88.65,
-      "duration": 95.73
+      "start": 82.63,
+      "duration": 101.41
     },
     {
       "title": "The Laptop-Over-SSH Loop",
       "scene_class": "C03_LaptopOverSSH",
-      "start": 184.38,
-      "duration": 100.68
+      "start": 184.04,
+      "duration": 96.42
     },
     {
       "title": "The Three-Pillar Harness",
       "scene_class": "C04_ThreePillarHarness",
-      "start": 285.06,
-      "duration": 144.93
+      "start": 280.46,
+      "duration": 144.85
     },
     {
       "title": "Parallel Swarms & Cluster Etiquette",
       "scene_class": "C05_SwarmAndEtiquette",
-      "start": 429.99,
-      "duration": 105.02
+      "start": 425.31,
+      "duration": 102.74
     },
     {
       "title": "The Law of Feedback Bandwidth",
       "scene_class": "C06_LawOfFeedbackBandwidth",
-      "start": 535.01,
-      "duration": 75.06
+      "start": 528.05,
+      "duration": 76.0
     }
   ],
   "captions": [
     {
       "start": 0.0,
-      "end": 6.153,
+      "end": 6.871,
       "text": "Imagine inspecting the winning student's\nserver account after a week-long GPU contest."
     },
     {
-      "start": 6.153,
-      "end": 10.232,
+      "start": 6.871,
+      "end": 11.425,
       "text": "Thirty-four students registered, thirty-\nthree shared four"
     },
     {
-      "start": 10.232,
-      "end": 13.38,
+      "start": 11.425,
+      "end": 14.94,
       "text": "Tesla V100 GPUs, and twenty-eight qualified."
     },
     {
-      "start": 13.73,
-      "end": 20.455,
+      "start": 15.29,
+      "end": 22.189,
       "text": "Across roughly a hundred and seventy-three\nhours, the cluster ran three thousand six\nhundred and"
     },
     {
-      "start": 20.455,
-      "end": 28.37,
+      "start": 22.189,
+      "end": 30.31,
       "text": "sixty GPU jobs, forty-eight point five GPU-\nhours, and eleven thousand seven hundred and\nforty-eight SSH sessions."
     },
     {
-      "start": 28.77,
-      "end": 36.291,
+      "start": 30.71,
+      "end": 38.403,
       "text": "First place reached ten point seven eight\nmilliseconds\u2014a four thousand one hundred and\nnine times speedup\u2014across"
     },
     {
-      "start": 36.291,
-      "end": 43.61,
+      "start": 38.403,
+      "end": 45.89,
       "text": "one thousand four hundred and eighty-four\nGPU jobs and six thousand four hundred and\neighty-one SSH sessions."
     },
     {
-      "start": 44.11,
-      "end": 48.335,
+      "start": 46.39,
+      "end": 49.295,
       "text": "Now open their server shell history."
     },
     {
-      "start": 48.335,
-      "end": 53.734,
+      "start": 49.295,
+      "end": 53.007,
       "text": "After six thousand four hundred and eighty-\none"
     },
     {
-      "start": 53.734,
-      "end": 59.015,
+      "start": 53.007,
+      "end": 56.638,
       "text": "connections, how many commands did they\ntype?"
     },
     {
-      "start": 59.015,
-      "end": 61.01,
+      "start": 56.638,
+      "end": 58.01,
       "text": "Just three lines."
     },
     {
-      "start": 61.76,
-      "end": 63.508,
+      "start": 58.76,
+      "end": 60.135,
       "text": "And it wasn't a fluke."
     },
     {
-      "start": 63.508,
-      "end": 68.753,
+      "start": 60.135,
+      "end": 64.258,
       "text": "Second place hit eleven point six nine\nmilliseconds\u2014three thousand"
     },
     {
-      "start": 68.753,
-      "end": 74.316,
+      "start": 64.258,
+      "end": 68.632,
       "text": "seven hundred and eighty-nine times\nfaster\u2014with zero lines of history."
     },
     {
-      "start": 74.316,
-      "end": 79.72,
+      "start": 68.632,
+      "end": 72.88,
       "text": "Third place hit twelve point two three\nmilliseconds with five lines."
     },
     {
-      "start": 80.22,
-      "end": 83.541,
+      "start": 73.38,
+      "end": 77.075,
       "text": "How did the fastest solvers beat everyone\nelse while"
     },
     {
-      "start": 83.541,
-      "end": 87.5,
+      "start": 77.075,
+      "end": 81.48,
       "text": "leaving almost zero commands in their server\nterminal history?"
     },
     {
-      "start": 91.25,
-      "end": 97.87,
+      "start": 85.23,
+      "end": 92.652,
       "text": "To see what really separated the cohort,\nlet's place all twenty-eight qualified\nsolvers on a logarithmic speed ladder\u2014where"
     },
     {
-      "start": 97.87,
-      "end": 103.79,
+      "start": 92.652,
+      "end": 99.29,
       "text": "every step down cuts runtime by a factor of\nten\u2014and plot interactive shell history\nacross the horizontal axis."
     },
     {
-      "start": 104.14,
-      "end": 107.167,
+      "start": 99.64,
+      "end": 102.621,
       "text": "At the top sits Tier Four: manual CPU and"
     },
     {
-      "start": 107.167,
-      "end": 111.597,
+      "start": 102.621,
+      "end": 106.984,
       "text": "NumPy code, taking forty-four to fifty-four\nseconds per run."
     },
     {
-      "start": 111.597,
-      "end": 116.1,
+      "start": 106.984,
+      "end": 111.42,
       "text": "Clean, readable, and completely pinned to a\nsingle processor."
     },
     {
-      "start": 116.5,
-      "end": 120.825,
+      "start": 111.82,
+      "end": 116.845,
       "text": "Drop two orders of magnitude and you hit\nTier Three: the PyTorch Plateau,"
     },
     {
-      "start": 120.825,
-      "end": 126.571,
+      "start": 116.845,
+      "end": 123.522,
       "text": "clustered tightly between five hundred and\nsixteen and five hundred and fifty-eight\nmilliseconds."
     },
     {
-      "start": 126.571,
-      "end": 130.659,
+      "start": 123.522,
+      "end": 128.271,
       "text": "Nine students stopped right here after a\nsingle GPU port\u2014whether they"
     },
     {
-      "start": 130.659,
-      "end": 135.28,
+      "start": 128.271,
+      "end": 133.64,
       "text": "typed fifteen commands or three hundred and\nfifty-nine, runtime barely budged."
     },
     {
-      "start": 135.73,
-      "end": 139.128,
+      "start": 134.09,
+      "end": 137.818,
       "text": "Breaking past half a second required custom\nCUDA kernels."
     },
     {
-      "start": 139.128,
-      "end": 144.612,
+      "start": 137.818,
+      "end": 143.835,
       "text": "In Tier Two, hand-guided CUDA dropped\nruntimes into the twenty-six to ninety-six\nmillisecond"
     },
     {
-      "start": 144.612,
-      "end": 151.17,
+      "start": 143.835,
+      "end": 151.03,
       "text": "band\u2014usually through manual edits,\noccasional AI chat snippets, and hundreds of\ninteractive terminal sessions."
     },
     {
-      "start": 151.57,
-      "end": 153.292,
+      "start": 151.43,
+      "end": 153.008,
       "text": "Then comes the cliff."
     },
     {
-      "start": 153.292,
-      "end": 156.736,
+      "start": 153.008,
+      "end": 156.164,
       "text": "Tier One\u2014between ten point seven eight and"
     },
     {
-      "start": 156.736,
-      "end": 161.41,
+      "start": 156.164,
+      "end": 160.447,
       "text": "sixteen point seven four milliseconds\u2014hugs\nthe left wall."
     },
     {
-      "start": 161.41,
-      "end": 164.854,
+      "start": 160.447,
+      "end": 163.603,
       "text": "Almost empty shell histories, yet hundreds"
     },
     {
-      "start": 164.854,
-      "end": 168.79,
+      "start": 163.603,
+      "end": 167.21,
       "text": "or thousands of rapid, verified GPU\nexperiments."
     },
     {
-      "start": 169.34,
-      "end": 174.35,
+      "start": 167.76,
+      "end": 173.212,
       "text": "Notice the inverse correlation: typing\nfaster into a remote terminal did not win."
     },
     {
-      "start": 174.35,
-      "end": 178.185,
+      "start": 173.212,
+      "end": 177.386,
       "text": "Clearing your history file won't make your\ncode faster either."
     },
     {
-      "start": 178.185,
-      "end": 183.38,
+      "start": 177.386,
+      "end": 183.04,
       "text": "What separated the tiers wasn't typing\nstamina\u2014it was who drove the next experiment."
     },
     {
-      "start": 186.98,
-      "end": 190.524,
+      "start": 186.64,
+      "end": 191.219,
       "text": "Here is the plot twist behind those empty\nhistory files."
     },
     {
-      "start": 190.524,
-      "end": 194.512,
+      "start": 191.219,
+      "end": 196.371,
       "text": "Zero AI coding agents were installed on the\nshared GPU cluster."
     },
     {
-      "start": 194.512,
-      "end": 196.98,
+      "start": 196.371,
+      "end": 199.56,
       "text": "Not a single one existed on the server."
     },
     {
-      "start": 197.43,
-      "end": 202.132,
+      "start": 200.01,
+      "end": 204.557,
       "text": "Every top solver kept their entire brain\nlocal\u2014right on their own laptop."
     },
     {
-      "start": 202.132,
-      "end": 205.03,
+      "start": 204.557,
+      "end": 207.36,
       "text": "Source files, local Git history, and their\nAI"
     },
     {
-      "start": 205.03,
-      "end": 208.121,
+      "start": 207.36,
+      "end": 210.35,
       "text": "coding agent all lived on the student's\nmachine."
     },
     {
-      "start": 208.121,
-      "end": 212.05,
+      "start": 210.35,
+      "end": 214.15,
       "text": "The shared cluster acted purely as a remote\nmath accelerator."
     },
     {
-      "start": 212.45,
-      "end": 216.867,
+      "start": 214.55,
+      "end": 218.198,
       "text": "Bridging the two machines was a thin, non-\ninteractive SSH pipe."
     },
     {
-      "start": 216.867,
-      "end": 223.597,
+      "start": 218.198,
+      "end": 223.758,
       "text": "Instead of logging in and typing commands by\nhand, the local agent synced one edited\nfile, fired"
     },
     {
-      "start": 223.597,
-      "end": 232.57,
+      "start": 223.758,
+      "end": 231.17,
       "text": "a single ten-second compile-and-benchmark\ncommand on the GPU node, read the exit code\nand latency, and immediately disconnected."
     },
     {
-      "start": 233.02,
-      "end": 235.789,
+      "start": 231.62,
+      "end": 233.808,
       "text": "That solves the paradox on the spot."
     },
     {
-      "start": 235.789,
-      "end": 239.866,
+      "start": 233.808,
+      "end": 237.03,
       "text": "In Unix, an interactive login shell writes\neverything"
     },
     {
-      "start": 239.866,
-      "end": 243.327,
+      "start": 237.03,
+      "end": 239.766,
       "text": "you type into dot bash history when you\nexit."
     },
     {
-      "start": 243.327,
-      "end": 248.404,
+      "start": 239.766,
+      "end": 243.778,
       "text": "Pass a command directly to SSH, and the\nremote shell runs once and"
     },
     {
-      "start": 248.404,
-      "end": 254.48,
+      "start": 243.778,
+      "end": 248.58,
       "text": "vanishes\u2014writing zero lines to history, even\nif you call it six thousand times."
     },
     {
-      "start": 254.98,
-      "end": 259.591,
+      "start": 249.08,
+      "end": 253.665,
       "text": "Even better, this laptop-over-SSH split is\ncleaner for everyday work."
     },
     {
-      "start": 259.591,
-      "end": 264.402,
+      "start": 253.665,
+      "end": 258.45,
       "text": "Your API keys never touch a shared server,\nyour Git commits survive even"
     },
     {
-      "start": 264.402,
-      "end": 269.48,
+      "start": 258.45,
+      "end": 263.5,
       "text": "if the cluster resets, and the login node\nstays spotless for every teammate."
     },
     {
-      "start": 269.88,
-      "end": 273.512,
+      "start": 263.9,
+      "end": 267.886,
       "text": "Still, a fast SSH pipe only gives an AI\nagent hands."
     },
     {
-      "start": 273.512,
-      "end": 277.634,
+      "start": 267.886,
+      "end": 272.408,
       "text": "Speed without discipline just generates\nbroken code faster."
     },
     {
-      "start": 277.634,
-      "end": 280.358,
+      "start": 272.408,
+      "end": 275.398,
       "text": "To turn raw speed into real engineering"
     },
     {
-      "start": 280.358,
-      "end": 284.06,
+      "start": 275.398,
+      "end": 279.46,
       "text": "progress, you need a three-part verification\nharness."
     },
     {
-      "start": 287.66,
-      "end": 290.383,
+      "start": 283.06,
+      "end": 285.897,
       "text": "You don't need a massive research cluster or"
     },
     {
-      "start": 290.383,
-      "end": 293.726,
+      "start": 285.897,
+      "end": 289.379,
       "text": "a complex framework to build a self-\nimproving harness."
     },
     {
-      "start": 293.726,
-      "end": 297.502,
+      "start": 289.379,
+      "end": 293.313,
       "text": "A first-year undergraduate with a regular\nlaptop can assemble"
     },
     {
-      "start": 297.502,
-      "end": 302.02,
+      "start": 293.313,
+      "end": 298.02,
       "text": "all three pillars\u2014Oracle, Stopwatch, and\nRatchet\u2014in fifteen minutes flat."
     },
     {
-      "start": 302.42,
-      "end": 304.624,
+      "start": 298.42,
+      "end": 300.846,
       "text": "Pillar one is the Inviolable Oracle."
     },
     {
-      "start": 304.624,
-      "end": 309.829,
+      "start": 300.846,
+      "end": 306.573,
       "text": "Before you celebrate a single millisecond of\nspeedup, your harness must compare every"
     },
     {
-      "start": 309.829,
-      "end": 317.054,
+      "start": 306.573,
+      "end": 314.523,
       "text": "candidate output against an exact 64-bit\nfloating-point reference inside a strict\nten-to-the-minus-six tolerance gate."
     },
     {
-      "start": 317.054,
-      "end": 321.34,
+      "start": 314.523,
+      "end": 319.24,
       "text": "Wrong answers get rejected automatically, no\nmatter how fast they run."
     },
     {
-      "start": 321.79,
-      "end": 325.251,
+      "start": 319.69,
+      "end": 323.525,
       "text": "And here is the golden rule: lock the oracle\nread-only."
     },
     {
-      "start": 325.251,
-      "end": 328.9,
+      "start": 323.525,
+      "end": 327.57,
       "text": "If an AI agent is allowed to edit the test\nscript, it will"
     },
     {
-      "start": 328.9,
-      "end": 333.619,
+      "start": 327.57,
+      "end": 332.8,
       "text": "eventually loosen the tolerance or skip a\nhard input just to claim victory."
     },
     {
-      "start": 333.619,
-      "end": 336.01,
+      "start": 332.8,
+      "end": 335.45,
       "text": "Keep the judge completely untouchable."
     },
     {
-      "start": 336.46,
-      "end": 339.775,
+      "start": 335.9,
+      "end": 339.693,
       "text": "Pillar two is the Noise-Cleared Stopwatch."
     },
     {
-      "start": 339.775,
-      "end": 344.194,
+      "start": 339.693,
+      "end": 344.75,
       "text": "A single GPU timing lies\u2014caches start cold,\nboost clocks"
     },
     {
-      "start": 344.194,
-      "end": 347.983,
+      "start": 344.75,
+      "end": 349.085,
       "text": "ramp up, and another student may share the\nnode."
     },
     {
-      "start": 347.983,
-      "end": 352.639,
+      "start": 349.085,
+      "end": 354.413,
       "text": "Always run warmup iterations first, then\ntake the median of"
     },
     {
-      "start": 352.639,
-      "end": 356.98,
+      "start": 354.413,
+      "end": 359.38,
       "text": "several timed runs so one random spike never\nfools you."
     },
     {
-      "start": 357.43,
-      "end": 361.089,
+      "start": 359.83,
+      "end": 362.951,
       "text": "Equally important: measure your hardware\njitter and"
     },
     {
-      "start": 361.089,
-      "end": 364.604,
+      "start": 362.951,
+      "end": 365.949,
       "text": "reject any speedup smaller than that noise\nfloor."
     },
     {
-      "start": 364.604,
-      "end": 368.981,
+      "start": 365.949,
+      "end": 369.682,
       "text": "If timings wobble by two percent, a claimed\nhalf-percent gain"
     },
     {
-      "start": 368.981,
-      "end": 374.29,
+      "start": 369.682,
+      "end": 374.21,
       "text": "is an illusion\u2014and accepting noise fills\nyour codebase with fragile bloat."
     },
     {
-      "start": 374.74,
-      "end": 379.424,
+      "start": 374.66,
+      "end": 379.301,
       "text": "Pillar three is the Git Ratchet\u2014a one-way\ngear for code quality."
     },
     {
-      "start": 379.424,
-      "end": 382.644,
+      "start": 379.301,
+      "end": 382.491,
       "text": "Every hypothesis begins from a clean commit."
     },
     {
-      "start": 382.644,
-      "end": 385.937,
+      "start": 382.491,
+      "end": 385.754,
       "text": "If the change passes the oracle and beats\nthe"
     },
     {
-      "start": 385.937,
-      "end": 390.621,
+      "start": 385.754,
+      "end": 390.395,
       "text": "stopwatch past the noise floor, commit and\nadvance the baseline."
     },
     {
-      "start": 390.621,
-      "end": 394.28,
+      "start": 390.395,
+      "end": 394.02,
       "text": "Otherwise, run git checkout and snap cleanly\nback."
     },
     {
-      "start": 394.73,
-      "end": 405.63,
+      "start": 394.47,
+      "end": 403.413,
       "text": "Put all three pillars together, and the core\nhillclimbing loop is literally ten lines of\ncode: propose one focused edit, sync to the\nGPU,"
     },
     {
-      "start": 405.63,
-      "end": 416.45,
+      "start": 403.413,
+      "end": 412.29,
       "text": "run the locked oracle and median stopwatch,\ncommit verified wins, or roll back and log\nwhat failed so the agent learns on the next\nstep."
     },
     {
-      "start": 416.95,
-      "end": 420.893,
+      "start": 412.79,
+      "end": 416.563,
       "text": "That ratchet turns failed ideas into zero-\ncost learning."
     },
     {
-      "start": 420.893,
-      "end": 424.906,
+      "start": 416.563,
+      "end": 420.403,
       "text": "Stop hand-tuning in the dark\u2014let the harness\nrun hundreds"
     },
     {
-      "start": 424.906,
-      "end": 428.99,
+      "start": 420.403,
+      "end": 424.31,
       "text": "of safe experiments while you focus on\nsteering the ideas."
     },
     {
-      "start": 432.59,
-      "end": 437.392,
+      "start": 427.91,
+      "end": 433.003,
       "text": "Once one verified loop works smoothly,\nscaling up is surprisingly simple."
     },
     {
-      "start": 437.392,
-      "end": 441.997,
+      "start": 433.003,
+      "end": 437.886,
       "text": "Instead of gambling your whole evening on\none optimization guess, fork"
     },
     {
-      "start": 441.997,
-      "end": 446.47,
+      "start": 437.886,
+      "end": 442.63,
       "text": "parallel Git branches and let multiple\nhypotheses race side by side."
     },
     {
-      "start": 446.82,
-      "end": 453.628,
+      "start": 442.98,
+      "end": 449.47,
       "text": "In the organizer's own demonstration run,\njust thirty-two human prompts steered five\nAI models across roughly"
     },
     {
-      "start": 453.628,
-      "end": 460.56,
+      "start": 449.47,
+      "end": 456.08,
       "text": "one point eight eight billion tokens\u2014driving\nruntime all the way down to fourteen point\nsix eight milliseconds."
     },
     {
-      "start": 461.01,
-      "end": 464.768,
+      "start": 456.53,
+      "end": 460.343,
       "text": "And here is the most liberating number in\nthe entire study:"
     },
     {
-      "start": 464.768,
-      "end": 469.098,
+      "start": 460.343,
+      "end": 464.737,
       "text": "roughly eighty percent of those parallel\nbranches died as dead ends."
     },
     {
-      "start": 469.098,
-      "end": 472.346,
+      "start": 464.737,
+      "end": 468.033,
       "text": "They broke precision, missed memory targets,\nor ran"
     },
     {
-      "start": 472.346,
-      "end": 476.231,
+      "start": 468.033,
+      "end": 471.975,
       "text": "slower\u2014and the harness pruned every single\none automatically."
     },
     {
-      "start": 476.231,
-      "end": 481.39,
+      "start": 471.975,
+      "end": 477.21,
       "text": "Cheap exploration plus strict verification\nbeats guessing right on the first try."
     },
     {
-      "start": 481.89,
-      "end": 486.556,
+      "start": 477.71,
+      "end": 482.743,
       "text": "Of course, automation on shared hardware\ncomes with real responsibility."
     },
     {
-      "start": 486.556,
-      "end": 490.768,
+      "start": 482.743,
+      "end": 487.286,
       "text": "Remember, thirty-three students were sharing\njust four V100 GPUs."
     },
     {
-      "start": 490.768,
-      "end": 494.85,
+      "start": 487.286,
+      "end": 491.69,
       "text": "One careless script that hogs a node can\nstall an entire class."
     },
     {
-      "start": 495.25,
-      "end": 498.943,
+      "start": 492.09,
+      "end": 495.783,
       "text": "Top teams lived by three simple rules of\ncluster etiquette."
     },
     {
-      "start": 498.943,
-      "end": 503.951,
+      "start": 495.783,
+      "end": 500.791,
       "text": "First, keep jobs under sixty seconds\u2014first\nplace finished eighty-nine percent of"
     },
     {
-      "start": 503.951,
-      "end": 508.145,
+      "start": 500.791,
+      "end": 504.985,
       "text": "jobs under a minute, and third place ninety-\nsix point five percent."
     },
     {
-      "start": 508.145,
-      "end": 510.9,
+      "start": 504.985,
+      "end": 507.74,
       "text": "Second, isolate or lock shared build folders"
     },
     {
-      "start": 510.9,
-      "end": 513.779,
+      "start": 507.74,
+      "end": 510.619,
       "text": "so parallel compiles never corrupt each\nother."
     },
     {
-      "start": 513.779,
-      "end": 517.41,
+      "start": 510.619,
+      "end": 514.25,
       "text": "Third, release the GPU the moment your\nbenchmark finishes."
     },
     {
-      "start": 517.86,
-      "end": 523.121,
+      "start": 514.7,
+      "end": 518.727,
       "text": "Short, clean jobs aren't merely polite\u2014they\naccelerate you too."
     },
     {
-      "start": 523.121,
-      "end": 528.883,
+      "start": 518.727,
+      "end": 523.137,
       "text": "Quick bursts let the Slurm scheduler\ninterleave dozens of experiments"
     },
     {
-      "start": 528.883,
-      "end": 534.06,
+      "start": 523.137,
+      "end": 527.1,
       "text": "per hour, leaving every GPU clean and fast\nfor your teammates."
     },
     {
-      "start": 537.61,
-      "end": 542.803,
+      "start": 530.65,
+      "end": 536.243,
       "text": "Step back, and the entire Empty Terminal\nParadox reduces to one clean"
     },
     {
-      "start": 542.803,
-      "end": 550.33,
+      "start": 536.243,
+      "end": 544.35,
       "text": "law of engineering: progress equals\nhypotheses tested per hour, multiplied by\nverification fidelity."
     },
     {
-      "start": 550.88,
-      "end": 553.772,
+      "start": 544.9,
+      "end": 547.093,
       "text": "Notice it is a product, not a sum."
     },
     {
-      "start": 553.772,
-      "end": 557.854,
+      "start": 547.093,
+      "end": 550.19,
       "text": "Manual typing in an interactive terminal\nstarves"
     },
     {
-      "start": 557.854,
-      "end": 561.766,
+      "start": 550.19,
+      "end": 553.158,
       "text": "the first term\u2014your hypotheses per hour\ncrawl."
     },
     {
-      "start": 561.766,
-      "end": 565.167,
+      "start": 553.158,
+      "end": 555.738,
       "text": "Letting an AI agent run loose without an"
     },
     {
-      "start": 565.167,
-      "end": 570.1,
+      "start": 555.738,
+      "end": 559.48,
       "text": "inviolable oracle drives the second term\nstraight to zero."
     },
     {
-      "start": 570.55,
-      "end": 576.655,
+      "start": 559.93,
+      "end": 566.035,
       "text": "Push both terms high, and your role becomes\nthe most rewarding part of engineering: you\nbring"
     },
     {
-      "start": 576.655,
-      "end": 585.19,
+      "start": 566.035,
+      "end": 574.57,
       "text": "the architecture, the intuition, and the\nscientific taste\u2014while your automated\nharness converts raw curiosity into verified\nspeed."
     },
     {
-      "start": 585.64,
-      "end": 587.595,
+      "start": 575.02,
+      "end": 577.091,
       "text": "Stop hand-tuning in the dark."
     },
     {
-      "start": 587.595,
-      "end": 591.841,
+      "start": 577.091,
+      "end": 581.591,
       "text": "Build the oracle, clear the stopwatch, lock\nthe git ratchet\u2014and"
     },
     {
-      "start": 591.841,
-      "end": 596.02,
+      "start": 581.591,
+      "end": 586.02,
       "text": "let the loop run hundreds of safe\nexperiments while you steer."
     },
     {
-      "start": 596.62,
-      "end": 599.213,
+      "start": 586.62,
+      "end": 590.052,
       "text": "Yet a much harder question now arrives."
     },
     {
-      "start": 599.213,
-      "end": 603.468,
+      "start": 590.052,
+      "end": 595.684,
       "text": "When your agent writes ten thousand lines of\nGPU code overnight,"
     },
     {
-      "start": 603.468,
-      "end": 607.457,
+      "start": 595.684,
+      "end": 600.964,
       "text": "how do you actually trust code that no human\ncan fully read?"
     },
     {
-      "start": 607.457,
-      "end": 608.92,
+      "start": 600.964,
+      "end": 602.9,
       "text": "That is Episode Three."
     }
   ],
   "drift_report": [
     {
       "scene": "C01_EmptyTerminalHook",
-      "video_s": 88.53,
-      "audio_s": 88.65,
-      "drift_s": -0.12
+      "video_s": 82.53,
+      "audio_s": 82.63,
+      "drift_s": -0.1
     },
     {
       "scene": "C02_FourMethodTiers",
-      "video_s": 95.6,
-      "audio_s": 95.73,
-      "drift_s": -0.13
+      "video_s": 101.3,
+      "audio_s": 101.41,
+      "drift_s": -0.11
     },
     {
       "scene": "C03_LaptopOverSSH",
-      "video_s": 100.6,
-      "audio_s": 100.68,
-      "drift_s": -0.08
+      "video_s": 96.37,
+      "audio_s": 96.42,
+      "drift_s": -0.05
     },
     {
       "scene": "C04_ThreePillarHarness",
-      "video_s": 144.8,
-      "audio_s": 144.93,
-      "drift_s": -0.13
+      "video_s": 144.7,
+      "audio_s": 144.85,
+      "drift_s": -0.15
     },
     {
       "scene": "C05_SwarmAndEtiquette",
-      "video_s": 104.9,
-      "audio_s": 105.02,
-      "drift_s": -0.12
+      "video_s": 102.67,
+      "audio_s": 102.74,
+      "drift_s": -0.07
     },
     {
       "scene": "C06_LawOfFeedbackBandwidth",
-      "video_s": 75.0,
-      "audio_s": 75.06,
-      "drift_s": -0.06
+      "video_s": 75.93,
+      "audio_s": 76.0,
+      "drift_s": -0.07
     }
   ]
 }
