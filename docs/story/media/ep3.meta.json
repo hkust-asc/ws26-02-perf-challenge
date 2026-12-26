@@ -1,313 +1,411 @@
 {
   "episode": "ep3",
   "title": "When One Prompt Beats the Playbook",
-  "subtitle": "What humans still own, from LegacyFlow to ASC Prelims",
-  "duration": 165.85,
-  "file_bytes": 5669712,
+  "subtitle": "Adversarial Verification, Ownership & the ASC Playbook",
+  "duration": 379.57,
+  "file_bytes": 14452146,
   "chapters": [
     {
-      "title": "The 9,905-Line Problem",
-      "scene_class": "S1_UnreadableSOTA",
+      "title": "The 10,000-Line Wall",
+      "scene_class": "C01_TheTenThousandLineWall",
       "start": 0.0,
-      "duration": 32.324
+      "duration": 98.79
     },
     {
-      "title": "Own the Spec and the Adversary",
-      "scene_class": "S2_SpecAndAdversary",
-      "start": 32.324,
-      "duration": 48.048
+      "title": "Adversarial Spec Testing",
+      "scene_class": "C02_AdversarialSpecTesting",
+      "start": 98.79,
+      "duration": 99.71
     },
     {
       "title": "Verify the Verifier",
-      "scene_class": "S3_GroundTruth",
-      "start": 80.372,
-      "duration": 31.052
+      "scene_class": "C03_VerifyTheVerifier",
+      "start": 198.5,
+      "duration": 78.1
     },
     {
-      "title": "From LegacyFlow to ASC Prelims",
-      "scene_class": "S4_ASCPlaybook",
-      "start": 111.424,
-      "duration": 30.62
-    },
-    {
-      "title": "The New Craft",
-      "scene_class": "S5_HumanElevation",
-      "start": 142.044,
-      "duration": 23.732
+      "title": "The ASC Playbook",
+      "scene_class": "C04_TheASCPlaybook",
+      "start": 276.6,
+      "duration": 102.97
     }
   ],
   "captions": [
     {
       "start": 0.0,
-      "end": 5.616,
-      "text": "Suppose one prompt beats ten pages of\ncoaching. \u201cMegacook. Make it 100x faster.\u201d"
+      "end": 7.434,
+      "text": "Suppose one high-level goal, paired with a\ntight automated harness, generates more than"
     },
     {
-      "start": 5.966,
-      "end": 10.478,
-      "text": "A harness checks each answer, times the\nsurvivors, and feeds results back."
+      "start": 7.434,
+      "end": 14.44,
+      "text": "10,000 lines of custom GPU code and runs\n4,109\u00d7 faster than the original baseline."
     },
     {
-      "start": 10.828,
-      "end": 13.911,
-      "text": "One PyTorch entry took 76 lines."
+      "start": 14.99,
+      "end": 20.132,
+      "text": "Every few minutes, the loop writes another\nkernel, compiles"
     },
     {
-      "start": 13.911,
-      "end": 16.897,
-      "text": "Runner-up Benson-mk used 4,003."
+      "start": 20.132,
+      "end": 25.361,
+      "text": "it, checks its numerical accuracy, and\nbenchmarks the speed."
     },
     {
-      "start": 16.897,
-      "end": 24.796,
-      "text": "The winner, wylited, used 9,905 lines of\nCUDA and PTX to reach 10.78 milliseconds."
+      "start": 25.361,
+      "end": 29.369,
+      "text": "Even an experienced engineer reads maybe\nforty"
     },
     {
-      "start": 25.146,
-      "end": 28.839,
-      "text": "Imagine reviewing that CUDA and PTX between\nexperiments."
+      "start": 29.369,
+      "end": 33.03,
+      "text": "lines of assembly-level GPU code a minute."
     },
     {
-      "start": 28.839,
-      "end": 31.674,
-      "text": "If the agent outpaces you, what's your job?"
+      "start": 33.03,
+      "end": 40.35,
+      "text": "No human can audit ten thousand lines of\nregisters and memory barriers between runs."
     },
     {
-      "start": 32.324,
-      "end": 36.327,
-      "text": "28 submissions qualified for the December\n27\u201328 Hacking Phase."
+      "start": 40.85,
+      "end": 47.685,
+      "text": "For decades, writing fast scientific\nsoftware meant owning every loop yourself."
     },
     {
-      "start": 36.327,
-      "end": 40.652,
-      "text": "How can we test the shortcuts that helped on\nthose huge benchmarks?"
+      "start": 47.685,
+      "end": 54.606,
+      "text": "You traced cache lines, unrolled the inner\nmath, and knew each variable by name."
     },
     {
-      "start": 41.002,
-      "end": 43.174,
-      "text": "Start with legal counterexamples."
+      "start": 54.606,
+      "end": 59.71,
+      "text": "When an agent outpaces your eyes, that old\ncontract breaks."
     },
     {
-      "start": 43.174,
-      "end": 47.386,
-      "text": "Inside HACK_BOUNDS, PR #2 always falls back\nto double precision."
+      "start": 60.26,
+      "end": 64.265,
+      "text": "So pause and ask the central question."
     },
     {
-      "start": 47.736,
-      "end": 51.922,
-      "text": "PR #8 needs over eight million grid updates\nto trigger its shortcut."
+      "start": 64.265,
+      "end": 72.592,
+      "text": "When one prompt plus a strong harness\ngenerates 10,000 lines of GPU code faster"
     },
     {
-      "start": 51.922,
-      "end": 54.384,
-      "text": "Even the biggest legal test falls short."
+      "start": 72.592,
+      "end": 79.76,
+      "text": "than any human can read, what is left for\nthe human engineer to own?"
     },
     {
-      "start": 54.734,
-      "end": 57.836,
-      "text": "An earlier hidden run caught a bug in PR\n#13."
+      "start": 80.71,
+      "end": 83.884,
+      "text": "The answer is not to try to read faster."
     },
     {
-      "start": 57.836,
-      "end": 61.213,
-      "text": "When N == D, two inputs shared one pinned\nbuffer."
+      "start": 83.884,
+      "end": 88.724,
+      "text": "You move up the stack: own the\nspecification, the adversarial"
     },
     {
-      "start": 61.213,
-      "end": 63.35,
-      "text": "The second overwrote the first."
+      "start": 88.724,
+      "end": 93.961,
+      "text": "test suite, and the scientific goal \u2014 not\nevery hand-written loop."
     },
     {
-      "start": 63.7,
-      "end": 66.904,
-      "text": "Keep both inputs alive in separate buffers."
+      "start": 93.961,
+      "end": 97.69,
+      "text": "Let us walk through each layer of that new\njob."
     },
     {
-      "start": 66.904,
-      "end": 72.268,
-      "text": "Ob3cure patched the bug before cutoff and\npassed at 118.72 milliseconds."
+      "start": 101.39,
+      "end": 106.678,
+      "text": "First, how do you trust ten thousand lines\nof code you did not write line by line?"
     },
     {
-      "start": 72.618,
-      "end": 74.986,
-      "text": "That square input belongs in the test suite."
+      "start": 106.678,
+      "end": 110.353,
+      "text": "In a Hacking Phase, you stop treating\ntesting as a polite"
     },
     {
-      "start": 74.986,
-      "end": 76.977,
-      "text": "Give one agent the job of optimizing,"
+      "start": 110.353,
+      "end": 115.77,
+      "text": "checklist and turn verification into an\nadversarial game between two opposing roles."
     },
     {
-      "start": 76.977,
-      "end": 79.722,
-      "text": "and another the job of challenging each\nassumption."
+      "start": 116.22,
+      "end": 119.091,
+      "text": "Both sides obey one legal specification."
     },
     {
-      "start": 80.372,
-      "end": 83.391,
-      "text": "The same Python code moves data four times\nfaster."
+      "start": 119.091,
+      "end": 123.255,
+      "text": "A builder agent maximizes speed on every\nkernel it writes."
     },
     {
-      "start": 83.391,
-      "end": 85.988,
-      "text": "Did your agent discover a better algorithm?"
+      "start": 123.255,
+      "end": 127.203,
+      "text": "A breaker agent hunts for any legal input\nthat violates"
     },
     {
-      "start": 86.338,
-      "end": 89.771,
-      "text": "On our first node, one GPU had four PCIe\nlanes."
+      "start": 127.203,
+      "end": 132.084,
+      "text": "the elementwise tolerance of 10\u207b\u2076 absolute\nplus 10\u207b\u2075 relative error."
     },
     {
-      "start": 89.771,
-      "end": 91.377,
-      "text": "The other had sixteen."
+      "start": 132.084,
+      "end": 135.96,
+      "text": "Just one valid counterexample marks the\nsolver broken."
     },
     {
-      "start": 91.377,
-      "end": 94.81,
-      "text": "Switching devices alone could explain the\ngain."
+      "start": 136.46,
+      "end": 138.857,
+      "text": "Take a textbook synthetic example."
     },
     {
-      "start": 95.16,
-      "end": 97.063,
-      "text": "Even our grader got fooled."
+      "start": 138.857,
+      "end": 146.119,
+      "text": "Suppose a fast GPU stencil kernel splits\nevery row into neat 32-cell tiles and\nquietly assumes the grid"
     },
     {
-      "start": 97.063,
-      "end": 101.928,
-      "text": "It spotted \u201crequests\u201d in a C++ comment and\nreported a network import."
+      "start": 146.119,
+      "end": 153.24,
+      "text": "width is always a multiple of 32, skipping\nthe boundary clamp on the final tile to save\ninstructions."
     },
     {
-      "start": 102.278,
-      "end": 105.044,
-      "text": "That capped two engineering scores at 2.0."
+      "start": 153.69,
+      "end": 160.711,
+      "text": "Standard power-of-two benchmarks like width\n256 pass every single time."
     },
     {
-      "start": 105.044,
-      "end": 108.008,
-      "text": "Before rewarding a speedup, check the\nwiring."
+      "start": 160.711,
+      "end": 166.842,
+      "text": "Then a breaker feeds in a completely legal\nprime width of 257."
     },
     {
-      "start": 108.008,
-      "end": 110.774,
-      "text": "Before trusting a penalty, read the match."
+      "start": 166.842,
+      "end": 173.764,
+      "text": "The final tile steps past the edge into\nuninitialized halo memory, and"
     },
     {
-      "start": 111.424,
-      "end": 114.419,
-      "text": "From four V100s to the ASC preliminaries."
+      "start": 173.764,
+      "end": 180.39,
+      "text": "the output error spikes to 10\u207b\u00b2 \u2014 ten\nthousand times over the gate."
     },
     {
-      "start": 114.419,
-      "end": 118.072,
-      "text": "Imagine a climate simulation across several\nnodes."
+      "start": 180.99,
+      "end": 185.836,
+      "text": "One legal edge case just beat ten thousand\nlines of speed."
     },
     {
-      "start": 118.422,
-      "end": 121.447,
-      "text": "Day one, pick a small, repeatable run under\na minute."
+      "start": 185.836,
+      "end": 191.267,
+      "text": "Better yet, once you fold that\ncounterexample into your permanent"
     },
     {
-      "start": 121.447,
-      "end": 125.67,
-      "text": "Compare every field against a trusted\nreference before accepting a timing."
+      "start": 191.267,
+      "end": 197.45,
+      "text": "regression suite, no future optimization can\nquietly reintroduce that bug."
     },
     {
-      "start": 126.02,
-      "end": 128.928,
-      "text": "Pin processes near their GPUs and measure\neach link."
+      "start": 201.1,
+      "end": 205.471,
+      "text": "That brings us to a subtler engineering\ntrap: who watches the watchman?"
     },
     {
-      "start": 128.928,
-      "end": 132.116,
-      "text": "How long should neighboring grids take to\nexchange edges?"
+      "start": 205.471,
+      "end": 210.335,
+      "text": "When an automated oracle and grader decide\nwhich patches survive, a hidden flaw"
     },
     {
-      "start": 132.466,
-      "end": 134.858,
-      "text": "Give parallel experiments a fixed budget."
+      "start": 210.335,
+      "end": 214.46,
+      "text": "in the judge is far more dangerous than a\nbug in the solver itself."
     },
     {
-      "start": 134.858,
-      "end": 136.784,
-      "text": "Automatically revert regressions."
+      "start": 215.01,
+      "end": 217.685,
+      "text": "Verifiers fail in two opposite directions."
     },
     {
-      "start": 136.784,
-      "end": 141.394,
-      "text": "Have a red-team agent try uneven partitions,\nwhere a whole row might disappear."
+      "start": 217.685,
+      "end": 221.124,
+      "text": "First, false passes that let broken code\nslip through."
     },
     {
-      "start": 142.044,
-      "end": 144.609,
-      "text": "From assembly to C to Python, each step\nchanged"
+      "start": 221.124,
+      "end": 225.837,
+      "text": "If your accuracy oracle always checks the\nexact same narrow fixed seed, an"
     },
     {
-      "start": 144.609,
-      "end": 147.228,
-      "text": "what an engineer could express in a single\nline."
+      "start": 225.837,
+      "end": 231.25,
+      "text": "aggressive optimizer can overfit that tiny\nkeyhole while breaking on real edge cases."
     },
     {
-      "start": 147.578,
-      "end": 151.684,
-      "text": "With an agent harness, that line might\nlaunch a thousand experiments."
+      "start": 231.7,
+      "end": 235.343,
+      "text": "Second, false penalties that punish valid\ncode."
     },
     {
-      "start": 151.684,
-      "end": 153.351,
-      "text": "You design the architecture."
+      "start": 235.343,
+      "end": 240.692,
+      "text": "Imagine a naive keyword rule scanning raw\nsource text for a forbidden"
     },
     {
-      "start": 153.351,
-      "end": 154.898,
-      "text": "You choose the invariants."
+      "start": 240.692,
+      "end": 246.817,
+      "text": "word, tripping over a harmless comment, and\nthrowing away a clean optimization."
     },
     {
-      "start": 155.248,
-      "end": 157.806,
-      "text": "Scientific taste means asking if your tiny\nclimate"
+      "start": 246.817,
+      "end": 250.46,
+      "text": "A sloppy judge misleads the entire search\nloop."
     },
     {
-      "start": 157.806,
-      "end": 160.672,
-      "text": "model still captures the storm you're trying\nto predict."
+      "start": 250.96,
+      "end": 256.413,
+      "text": "So treat your judge harness as first-class\ncode with its own unit tests."
     },
     {
-      "start": 161.022,
-      "end": 165.126,
-      "text": "Define the truth. Measure the silicon. Let\nthe search begin."
+      "start": 256.413,
+      "end": 259.973,
+      "text": "Before trusting any benchmark result, run\nthree"
+    },
+    {
+      "start": 259.973,
+      "end": 264.063,
+      "text": "checks: Does a deliberately broken solver\nalways fail?"
+    },
+    {
+      "start": 264.063,
+      "end": 268.38,
+      "text": "Are hardware timings pinned and reproducible\nacross runs?"
+    },
+    {
+      "start": 268.38,
+      "end": 271.561,
+      "text": "And does every automated rule inspect real"
+    },
+    {
+      "start": 271.561,
+      "end": 275.5,
+      "text": "execution behavior instead of fragile text\npatterns?"
+    },
+    {
+      "start": 279.2,
+      "end": 288.49,
+      "text": "Now bring this exact discipline to real ASC\nStudent Supercomputer Challenge workloads:\nfull-scale"
+    },
+    {
+      "start": 288.49,
+      "end": 299.12,
+      "text": "climate models, molecular dynamics\nsimulations, and large-scale AI inference\nspread across multi-node clusters."
+    },
+    {
+      "start": 299.57,
+      "end": 303.698,
+      "text": "Day one, build a fast, deterministic\nreference oracle that"
+    },
+    {
+      "start": 303.698,
+      "end": 308.111,
+      "text": "verifies physical conservation and accuracy\nin under a minute."
+    },
+    {
+      "start": 308.111,
+      "end": 312.025,
+      "text": "Profile your real memory and interconnect\nlimits first."
+    },
+    {
+      "start": 312.025,
+      "end": 317.15,
+      "text": "Only then let automated search explore\noptimizations under strict gates."
+    },
+    {
+      "start": 317.6,
+      "end": 320.857,
+      "text": "On a five-person undergraduate ASC team, you\nstop"
+    },
+    {
+      "start": 320.857,
+      "end": 324.977,
+      "text": "splitting into five isolated coders hand-\ntuning the same loop."
+    },
+    {
+      "start": 324.977,
+      "end": 334.681,
+      "text": "Instead, each teammate owns one clear\npillar: architecture and profiling to spot\nthe real bottleneck, math and physics\nspecification, verification"
+    },
+    {
+      "start": 334.681,
+      "end": 343.72,
+      "text": "and test harness, cluster systems and\ninterconnects, and dedicated adversarial QA\ntrying to break every fast patch before the\njudges do."
+    },
+    {
+      "start": 344.27,
+      "end": 348.482,
+      "text": "Every generation of computing \u2014 from\nassembly, to C, to Python"
+    },
+    {
+      "start": 348.482,
+      "end": 352.423,
+      "text": "\u2014 raised what one engineer could express in\na single idea."
+    },
+    {
+      "start": 352.423,
+      "end": 356.907,
+      "text": "Automated agent harnesses are simply the\nnext step up that ladder,"
+    },
+    {
+      "start": 356.907,
+      "end": 362.07,
+      "text": "shifting human craft from syntax to truth,\ninvariants, and scientific taste."
+    },
+    {
+      "start": 362.62,
+      "end": 368.306,
+      "text": "You no longer need to type every inner loop\nby hand."
+    },
+    {
+      "start": 368.306,
+      "end": 370.165,
+      "text": "Define the truth."
+    },
+    {
+      "start": 370.165,
+      "end": 373.118,
+      "text": "Challenge every assumption."
+    },
+    {
+      "start": 373.118,
+      "end": 377.82,
+      "text": "Own the science \u2014 and let the search begin."
     }
   ],
   "drift_report": [
     {
-      "scene": "S1_UnreadableSOTA",
-      "video_s": 32.27,
-      "audio_s": 32.32,
-      "drift_s": -0.05
+      "scene": "C01_TheTenThousandLineWall",
+      "video_s": 98.49,
+      "audio_s": 98.79,
+      "drift_s": -0.3
     },
     {
-      "scene": "S2_SpecAndAdversary",
-      "video_s": 48.0,
-      "audio_s": 48.05,
-      "drift_s": -0.05
+      "scene": "C02_AdversarialSpecTesting",
+      "video_s": 99.46,
+      "audio_s": 99.71,
+      "drift_s": -0.25
     },
     {
-      "scene": "S3_GroundTruth",
-      "video_s": 31.03,
-      "audio_s": 31.05,
-      "drift_s": -0.02
+      "scene": "C03_VerifyTheVerifier",
+      "video_s": 77.93,
+      "audio_s": 78.1,
+      "drift_s": -0.17
     },
     {
-      "scene": "S4_ASCPlaybook",
-      "video_s": 30.6,
-      "audio_s": 30.62,
-      "drift_s": -0.02
-    },
-    {
-      "scene": "S5_HumanElevation",
-      "video_s": 23.7,
-      "audio_s": 23.73,
-      "drift_s": -0.03
+      "scene": "C04_TheASCPlaybook",
+      "video_s": 102.76,
+      "audio_s": 102.97,
+      "drift_s": -0.21
     }
   ]
 }

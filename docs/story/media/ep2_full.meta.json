@@ -1,1472 +1,725 @@
 {
   "episode": "ep2_full",
-  "title": "The .bash_history Inverse Law (Full Deep Dive)",
-  "subtitle": "Operation LegacyFlow \u00b7 Episode 2 \u00b7 Complete Edition",
-  "duration": 804.99,
-  "file_bytes": 24347895,
+  "title": "The Empty Terminal Paradox",
+  "subtitle": "How Automated Verification Harnesses Beat Hand-Coding",
+  "duration": 610.07,
+  "file_bytes": 23553000,
   "chapters": [
     {
-      "title": "The Empty History Paradox",
-      "scene_class": "S01_EmptyHistoryParadox",
+      "title": "The Empty Terminal Paradox",
+      "scene_class": "C01_EmptyTerminalHook",
       "start": 0.0,
-      "duration": 72.48
+      "duration": 88.65
     },
     {
-      "title": "A Week on Four Shared GPUs",
-      "scene_class": "S02_ClusterPulse173Hours",
-      "start": 72.48,
-      "duration": 65.088
+      "title": "The Four Method Tiers",
+      "scene_class": "C02_FourMethodTiers",
+      "start": 88.65,
+      "duration": 95.73
     },
     {
-      "title": "The .bash_history Inverse Law",
-      "scene_class": "S03_InverseLawScatter",
-      "start": 137.568,
-      "duration": 65.496
+      "title": "The Laptop-Over-SSH Loop",
+      "scene_class": "C03_LaptopOverSSH",
+      "start": 184.38,
+      "duration": 100.68
     },
     {
-      "title": "Five Harness Archetypes",
-      "scene_class": "S04_FiveArchetypes",
-      "start": 203.064,
-      "duration": 70.464
+      "title": "The Three-Pillar Harness",
+      "scene_class": "C04_ThreePillarHarness",
+      "start": 285.06,
+      "duration": 144.93
     },
     {
-      "title": "Why Zero Agents Lived on the Cluster",
-      "scene_class": "S05_LaptopOverSSH",
-      "start": 273.528,
-      "duration": 63.48
-    },
-    {
-      "title": "Harness Pillar 1 \u00b7 The Inviolable Oracle",
-      "scene_class": "S06_FormalSpecOracle",
-      "start": 337.008,
-      "duration": 64.176
-    },
-    {
-      "title": "Harness Pillar 2 \u00b7 The Noise-Cleared Ratchet",
-      "scene_class": "S07_NoiseClearedRatchet",
-      "start": 401.184,
-      "duration": 65.592
-    },
-    {
-      "title": "Inside 1.88 Billion Tokens \u00b7 The Five-Model Relay",
-      "scene_class": "S08_FiveModelRelay",
-      "start": 466.776,
-      "duration": 74.016
-    },
-    {
-      "title": "Swarm Fan-Out \u00b7 Why Most Branches Die",
-      "scene_class": "S09_SwarmDeadEnds",
-      "start": 540.792,
-      "duration": 69.24
-    },
-    {
-      "title": "Compute Economics & Open-PR Spillover",
-      "scene_class": "S10_ComputeEconomics",
-      "start": 610.032,
-      "duration": 68.472
-    },
-    {
-      "title": "Four Rules of Shared-Cluster Agent Etiquette",
-      "scene_class": "S11_ClusterEtiquette",
-      "start": 678.504,
-      "duration": 64.344
+      "title": "Parallel Swarms & Cluster Etiquette",
+      "scene_class": "C05_SwarmAndEtiquette",
+      "start": 429.99,
+      "duration": 105.02
     },
     {
       "title": "The Law of Feedback Bandwidth",
-      "scene_class": "S12_FeedbackBandwidthBridge",
-      "start": 742.848,
-      "duration": 61.92
+      "scene_class": "C06_LawOfFeedbackBandwidth",
+      "start": 535.01,
+      "duration": 75.06
     }
   ],
   "captions": [
     {
       "start": 0.0,
-      "end": 4.758,
-      "text": "How many commands would you expect in the\nwinner\u2019s shell history?"
+      "end": 6.153,
+      "text": "Imagine inspecting the winning student's\nserver account after a week-long GPU contest."
     },
     {
-      "start": 4.758,
-      "end": 8.784,
-      "text": "Of 34 signups, 33 accounts shared four Tesla\nV100 GPUs."
+      "start": 6.153,
+      "end": 10.232,
+      "text": "Thirty-four students registered, thirty-\nthree shared four"
     },
     {
-      "start": 9.134,
-      "end": 14.408,
-      "text": "Together they ran 3,660 Slurm jobs in 48.5\nGPU-hours."
+      "start": 10.232,
+      "end": 13.38,
+      "text": "Tesla V100 GPUs, and twenty-eight qualified."
     },
     {
-      "start": 14.408,
-      "end": 18.985,
-      "text": "The login server recorded 11,748 SSH\nsessions."
+      "start": 13.73,
+      "end": 20.455,
+      "text": "Across roughly a hundred and seventy-three\nhours, the cluster ran three thousand six\nhundred and"
     },
     {
-      "start": 18.985,
-      "end": 23.462,
-      "text": "Imagine scrolling through all those\ncommands."
+      "start": 20.455,
+      "end": 28.37,
+      "text": "sixty GPU jobs, forty-eight point five GPU-\nhours, and eleven thousand seven hundred and\nforty-eight SSH sessions."
     },
     {
-      "start": 23.812,
-      "end": 28.21,
-      "text": "Let\u2019s open .bash_history for the fastest\nentry."
+      "start": 28.77,
+      "end": 36.291,
+      "text": "First place reached ten point seven eight\nmilliseconds\u2014a four thousand one hundred and\nnine times speedup\u2014across"
     },
     {
-      "start": 28.21,
-      "end": 34.292,
-      "text": "At 10.78 milliseconds, wylited beat the CPU\nby a factor of 4,109."
+      "start": 36.291,
+      "end": 43.61,
+      "text": "one thousand four hundred and eighty-four\nGPU jobs and six thousand four hundred and\neighty-one SSH sessions."
     },
     {
-      "start": 34.292,
-      "end": 38.035,
-      "text": "After 6,481 connections, how many lines?"
+      "start": 44.11,
+      "end": 48.335,
+      "text": "Now open their server shell history."
     },
     {
-      "start": 38.035,
-      "end": 38.596,
-      "text": "Three."
+      "start": 48.335,
+      "end": 53.734,
+      "text": "After six thousand four hundred and eighty-\none"
     },
     {
-      "start": 38.946,
-      "end": 41.69,
-      "text": "Second place, Benson-mk, logged zero."
+      "start": 53.734,
+      "end": 59.015,
+      "text": "connections, how many commands did they\ntype?"
     },
     {
-      "start": 41.69,
-      "end": 44.212,
-      "text": "Third place, Tyrcnex, logged five."
+      "start": 59.015,
+      "end": 61.01,
+      "text": "Just three lines."
     },
     {
-      "start": 44.212,
-      "end": 45.769,
-      "text": "Look down the column."
+      "start": 61.76,
+      "end": 63.508,
+      "text": "And it wasn't a fluke."
     },
     {
-      "start": 45.769,
-      "end": 49.626,
-      "text": "Only one of the fastest seven reaches double\ndigits."
+      "start": 63.508,
+      "end": 68.753,
+      "text": "Second place hit eleven point six nine\nmilliseconds\u2014three thousand"
     },
     {
-      "start": 49.976,
-      "end": 51.653,
-      "text": "Try this little experiment."
+      "start": 68.753,
+      "end": 74.316,
+      "text": "seven hundred and eighty-nine times\nfaster\u2014with zero lines of history."
     },
     {
-      "start": 51.653,
-      "end": 53.64,
-      "text": "Log in, type hostname, and exit."
+      "start": 74.316,
+      "end": 79.72,
+      "text": "Third place hit twelve point two three\nmilliseconds with five lines."
     },
     {
-      "start": 53.64,
-      "end": 56.869,
-      "text": "With the usual Bash settings, your\ninteractive shell"
+      "start": 80.22,
+      "end": 83.541,
+      "text": "How did the fastest solvers beat everyone\nelse while"
     },
     {
-      "start": 56.869,
-      "end": 59.912,
-      "text": "saves that command to its history when you\nleave."
+      "start": 83.541,
+      "end": 87.5,
+      "text": "leaving almost zero commands in their server\nterminal history?"
     },
     {
-      "start": 60.262,
-      "end": 63.004,
-      "text": "Now put hostname on the same line as SSH."
+      "start": 91.25,
+      "end": 97.87,
+      "text": "To see what really separated the cohort,\nlet's place all twenty-eight qualified\nsolvers on a logarithmic speed ladder\u2014where"
     },
     {
-      "start": 63.004,
-      "end": 65.143,
-      "text": "You get exactly the same answer."
+      "start": 97.87,
+      "end": 103.79,
+      "text": "every step down cuts runtime by a factor of\nten\u2014and plot interactive shell history\nacross the horizontal axis."
     },
     {
-      "start": 65.143,
-      "end": 69.022,
-      "text": "The remote shell runs once, skips history,\nand disappears."
+      "start": 104.14,
+      "end": 107.167,
+      "text": "At the top sits Tier Four: manual CPU and"
     },
     {
-      "start": 69.022,
-      "end": 71.83,
-      "text": "A script could do that thousands of times."
+      "start": 107.167,
+      "end": 111.597,
+      "text": "NumPy code, taking forty-four to fifty-four\nseconds per run."
     },
     {
-      "start": 72.48,
-      "end": 74.824,
-      "text": "If a script can leave the history file"
+      "start": 111.597,
+      "end": 116.1,
+      "text": "Clean, readable, and completely pinned to a\nsingle processor."
     },
     {
-      "start": 74.824,
-      "end": 78.462,
-      "text": "perfectly blank, where would you look for\nits fingerprints?"
+      "start": 116.5,
+      "end": 120.825,
+      "text": "Drop two orders of magnitude and you hit\nTier Three: the PyTorch Plateau,"
     },
     {
-      "start": 78.462,
-      "end": 79.573,
-      "text": "Try the scheduler."
+      "start": 120.825,
+      "end": 126.571,
+      "text": "clustered tightly between five hundred and\nsixteen and five hundred and fifty-eight\nmilliseconds."
     },
     {
-      "start": 79.573,
-      "end": 83.088,
-      "text": "Every time somebody asks for a GPU, Slurm\nkeeps a record."
+      "start": 126.571,
+      "end": 130.659,
+      "text": "Nine students stopped right here after a\nsingle GPU port\u2014whether they"
     },
     {
-      "start": 83.438,
-      "end": 85.341,
-      "text": "Here\u2019s the hourly record."
+      "start": 130.659,
+      "end": 135.28,
+      "text": "typed fifteen commands or three hundred and\nfifty-nine, runtime barely budged."
     },
     {
-      "start": 85.341,
-      "end": 88.385,
-      "text": "Watch Monday morning, in universal time."
+      "start": 135.73,
+      "end": 139.128,
+      "text": "Breaking past half a second required custom\nCUDA kernels."
     },
     {
-      "start": 88.385,
-      "end": 92.951,
-      "text": "In two successive hours the cluster gets 155\njobs, then 176."
+      "start": 139.128,
+      "end": 144.612,
+      "text": "In Tier Two, hand-guided CUDA dropped\nruntimes into the twenty-six to ninety-six\nmillisecond"
     },
     {
-      "start": 92.951,
-      "end": 95.006,
-      "text": "How can four cards keep up?"
+      "start": 144.612,
+      "end": 151.17,
+      "text": "band\u2014usually through manual edits,\noccasional AI chat snippets, and hundreds of\ninteractive terminal sessions."
     },
     {
-      "start": 95.356,
-      "end": 102.171,
-      "text": "The hourly record covers 3,624 jobs, leaving\n36 outside the chart."
+      "start": 151.57,
+      "end": 153.292,
+      "text": "Then comes the cliff."
     },
     {
-      "start": 102.171,
-      "end": 105.991,
-      "text": "The full tally gives us the outcomes."
+      "start": 153.292,
+      "end": 156.736,
+      "text": "Tier One\u2014between ten point seven eight and"
     },
     {
-      "start": 105.991,
-      "end": 108.676,
-      "text": "Of 3,660 jobs, 557 failed."
+      "start": 156.736,
+      "end": 161.41,
+      "text": "sixteen point seven four milliseconds\u2014hugs\nthe left wall."
     },
     {
-      "start": 109.026,
-      "end": 112.171,
-      "text": "How long did each job hold the hardware?"
+      "start": 161.41,
+      "end": 164.854,
+      "text": "Almost empty shell histories, yet hundreds"
     },
     {
-      "start": 112.171,
-      "end": 117.282,
-      "text": "For wylited, 89 percent of 1,484 jobs\nfinished in under a minute."
+      "start": 164.854,
+      "end": 168.79,
+      "text": "or thousands of rapid, verified GPU\nexperiments."
     },
     {
-      "start": 117.632,
-      "end": 119.412,
-      "text": "Now look at berkinarisoy."
+      "start": 169.34,
+      "end": 174.35,
+      "text": "Notice the inverse correlation: typing\nfaster into a remote terminal did not win."
     },
     {
-      "start": 119.412,
-      "end": 123.4,
-      "text": "Of 667 jobs, nearly 94 percent finished\ninside a minute."
+      "start": 174.35,
+      "end": 178.185,
+      "text": "Clearing your history file won't make your\ncode faster either."
     },
     {
-      "start": 123.4,
-      "end": 126.32,
-      "text": "What does that mean for everyone waiting?"
+      "start": 178.185,
+      "end": 183.38,
+      "text": "What separated the tiers wasn't typing\nstamina\u2014it was who drove the next experiment."
     },
     {
-      "start": 126.67,
-      "end": 130.487,
-      "text": "Compare that with an exclusive job hanging\nuntil a thirty-minute timeout."
+      "start": 186.98,
+      "end": 190.524,
+      "text": "Here is the plot twist behind those empty\nhistory files."
     },
     {
-      "start": 130.487,
-      "end": 132.055,
-      "text": "You\u2019re waiting for one answer."
+      "start": 190.524,
+      "end": 194.512,
+      "text": "Zero AI coding agents were installed on the\nshared GPU cluster."
     },
     {
-      "start": 132.055,
-      "end": 134.827,
-      "text": "Everyone behind you is waiting to ask their\nquestion."
+      "start": 194.512,
+      "end": 196.98,
+      "text": "Not a single one existed on the server."
     },
     {
-      "start": 134.827,
-      "end": 136.918,
-      "text": "Can we see these rhythms in the results?"
+      "start": 197.43,
+      "end": 202.132,
+      "text": "Every top solver kept their entire brain\nlocal\u2014right on their own laptop."
     },
     {
-      "start": 137.568,
-      "end": 141.45,
-      "text": "Put a dot on this graph for each of the 28\npassing submissions."
+      "start": 202.132,
+      "end": 205.03,
+      "text": "Source files, local Git history, and their\nAI"
     },
     {
-      "start": 141.45,
-      "end": 143.73,
-      "text": "More shell history moves a dot right."
+      "start": 205.03,
+      "end": 208.121,
+      "text": "coding agent all lived on the student's\nmachine."
     },
     {
-      "start": 143.73,
-      "end": 146.688,
-      "text": "Each tenfold speedup moves it one big step\ndown."
+      "start": 208.121,
+      "end": 212.05,
+      "text": "The shared cluster acted purely as a remote\nmath accelerator."
     },
     {
-      "start": 147.038,
-      "end": 149.118,
-      "text": "Here are the two NumPy solutions."
+      "start": 212.45,
+      "end": 216.867,
+      "text": "Bridging the two machines was a thin, non-\ninteractive SSH pipe."
     },
     {
-      "start": 149.118,
-      "end": 150.756,
-      "text": "Both take nearly a minute."
+      "start": 216.867,
+      "end": 223.597,
+      "text": "Instead of logging in and typing commands by\nhand, the local agent synced one edited\nfile, fired"
     },
     {
-      "start": 150.756,
-      "end": 152.647,
-      "text": "Follow the diamond in between."
+      "start": 223.597,
+      "end": 232.57,
+      "text": "a single ten-second compile-and-benchmark\ncommand on the GPU node, read the exit code\nand latency, and immediately disconnected."
     },
     {
-      "start": 152.647,
-      "end": 157.814,
-      "text": "That submission moves part of the work onto\nthe GPU, leaving attention on the CPU."
+      "start": 233.02,
+      "end": 235.789,
+      "text": "That solves the paradox on the spot."
     },
     {
-      "start": 158.164,
-      "end": 163.871,
-      "text": "Nine of ten PyTorch entries fall between 516\nand 558 milliseconds."
+      "start": 235.789,
+      "end": 239.866,
+      "text": "In Unix, an interactive login shell writes\neverything"
     },
     {
-      "start": 163.871,
-      "end": 168.54,
-      "text": "From 15 history lines to 359, that shelf\nbarely moves."
+      "start": 239.866,
+      "end": 243.327,
+      "text": "you type into dot bash history when you\nexit."
     },
     {
-      "start": 168.54,
-      "end": 170.788,
-      "text": "The tenth used a compiler."
+      "start": 243.327,
+      "end": 248.404,
+      "text": "Pass a command directly to SSH, and the\nremote shell runs once and"
     },
     {
-      "start": 171.138,
-      "end": 174.941,
-      "text": "Fourteen CUDA entries finish in under 100\nmilliseconds."
+      "start": 248.404,
+      "end": 254.48,
+      "text": "vanishes\u2014writing zero lines to history, even\nif you call it six thousand times."
     },
     {
-      "start": 174.941,
-      "end": 176.739,
-      "text": "Here are the slower seven."
+      "start": 254.98,
+      "end": 259.591,
+      "text": "Even better, this laptop-over-SSH split is\ncleaner for everyday work."
     },
     {
-      "start": 176.739,
-      "end": 178.675,
-      "text": "Follow the dot on the right."
+      "start": 259.591,
+      "end": 264.402,
+      "text": "Your API keys never touch a shared server,\nyour Git commits survive even"
     },
     {
-      "start": 178.675,
-      "end": 181.026,
-      "text": "That\u2019s 956 lines of shell history."
+      "start": 264.402,
+      "end": 269.48,
+      "text": "if the cluster resets, and the login node\nstays spotless for every teammate."
     },
     {
-      "start": 181.376,
-      "end": 182.945,
-      "text": "Now add the fastest seven."
+      "start": 269.88,
+      "end": 273.512,
+      "text": "Still, a fast SSH pipe only gives an AI\nagent hands."
     },
     {
-      "start": 182.945,
-      "end": 184.876,
-      "text": "Six logged eight lines or fewer."
+      "start": 273.512,
+      "end": 277.634,
+      "text": "Speed without discipline just generates\nbroken code faster."
     },
     {
-      "start": 184.876,
-      "end": 189.944,
-      "text": "From the middle of that PyTorch shelf to the\nwinner, the speedup is about fiftyfold."
+      "start": 277.634,
+      "end": 280.358,
+      "text": "To turn raw speed into real engineering"
     },
     {
-      "start": 190.294,
-      "end": 191.91,
-      "text": "And there\u2019s the exception."
+      "start": 280.358,
+      "end": 284.06,
+      "text": "progress, you need a three-part verification\nharness."
     },
     {
-      "start": 191.91,
-      "end": 196.385,
-      "text": "At 186 lines, nooobkevin mixed interactive\nsetup with remote automation."
+      "start": 287.66,
+      "end": 290.383,
+      "text": "You don't need a massive research cluster or"
     },
     {
-      "start": 196.385,
-      "end": 198.871,
-      "text": "Erasing a file won\u2019t speed up your code."
+      "start": 290.383,
+      "end": 293.726,
+      "text": "a complex framework to build a self-\nimproving harness."
     },
     {
-      "start": 198.871,
-      "end": 202.414,
-      "text": "The interesting question is who runs the\nnext experiment."
+      "start": 293.726,
+      "end": 297.502,
+      "text": "A first-year undergraduate with a regular\nlaptop can assemble"
     },
     {
-      "start": 203.064,
-      "end": 206.399,
-      "text": "You see five and a half milliseconds on the\npublic test."
+      "start": 297.502,
+      "end": 302.02,
+      "text": "all three pillars\u2014Oracle, Stopwatch, and\nRatchet\u2014in fifteen minutes flat."
     },
     {
-      "start": 206.399,
-      "end": 207.65,
-      "text": "Would you keep going?"
+      "start": 302.42,
+      "end": 304.624,
+      "text": "Pillar one is the Inviolable Oracle."
     },
     {
-      "start": 207.65,
-      "end": 211.224,
-      "text": "Nine PyTorch entries took about half a\nsecond at full scale."
+      "start": 304.624,
+      "end": 309.829,
+      "text": "Before you celebrate a single millisecond of\nspeedup, your harness must compare every"
     },
     {
-      "start": 211.574,
-      "end": 216.866,
-      "text": "Compiling the graph brought one entry down\nto 339 milliseconds."
+      "start": 309.829,
+      "end": 317.054,
+      "text": "candidate output against an exact 64-bit\nfloating-point reference inside a strict\nten-to-the-minus-six tolerance gate."
     },
     {
-      "start": 216.866,
-      "end": 221.066,
-      "text": "In PR #13, a square input exposed a shared\nbuffer."
+      "start": 317.054,
+      "end": 321.34,
+      "text": "Wrong answers get rejected automatically, no\nmatter how fast they run."
     },
     {
-      "start": 221.066,
-      "end": 226.526,
-      "text": "Ob3cure fixed it before cutoff and passed at\n118.72 milliseconds."
+      "start": 321.79,
+      "end": 325.251,
+      "text": "And here is the golden rule: lock the oracle\nread-only."
     },
     {
-      "start": 226.876,
-      "end": 230.443,
-      "text": "A third group packed more experiments into\neach visit."
+      "start": 325.251,
+      "end": 328.9,
+      "text": "If an AI agent is allowed to edit the test\nscript, it will"
     },
     {
-      "start": 230.443,
-      "end": 234.737,
-      "text": "Pull request eight compiled 104 variants\nacross thirty-four jobs."
+      "start": 328.9,
+      "end": 333.619,
+      "text": "eventually loosen the tolerance or skip a\nhard input just to claim victory."
     },
     {
-      "start": 234.737,
-      "end": 240.22,
-      "text": "Pull request fifteen tested locally first\nand needed only four jobs on the cluster."
+      "start": 333.619,
+      "end": 336.01,
+      "text": "Keep the judge completely untouchable."
     },
     {
-      "start": 240.57,
-      "end": 242.531,
-      "text": "Or pass the experiment along."
+      "start": 336.46,
+      "end": 339.775,
+      "text": "Pillar two is the Noise-Cleared Stopwatch."
     },
     {
-      "start": 242.531,
-      "end": 247.4,
-      "text": "Benson-mk shipped 206 archives, with one\nmodel reviewing another\u2019s work."
+      "start": 339.775,
+      "end": 344.194,
+      "text": "A single GPU timing lies\u2014caches start cold,\nboost clocks"
     },
     {
-      "start": 247.4,
-      "end": 252.066,
-      "text": "For our fourth-place demonstration, five\ndifferent models took turns."
+      "start": 344.194,
+      "end": 347.983,
+      "text": "ramp up, and another student may share the\nnode."
     },
     {
-      "start": 252.416,
-      "end": 254.235,
-      "text": "What if they all work at once?"
+      "start": 347.983,
+      "end": 352.639,
+      "text": "Always run warmup iterations first, then\ntake the median of"
     },
     {
-      "start": 254.235,
-      "end": 256.843,
-      "text": "The winner split the search into 127 lanes,"
+      "start": 352.639,
+      "end": 356.98,
+      "text": "several timed runs so one random spike never\nfools you."
     },
     {
-      "start": 256.843,
-      "end": 259.632,
-      "text": "plus fifteen more trying to break the\nresults."
+      "start": 357.43,
+      "end": 361.089,
+      "text": "Equally important: measure your hardware\njitter and"
     },
     {
-      "start": 259.632,
-      "end": 263.816,
-      "text": "Another entry tracked stalls down to\nindividual machine instructions."
+      "start": 361.089,
+      "end": 364.604,
+      "text": "reject any speedup smaller than that noise\nfloor."
     },
     {
-      "start": 264.166,
-      "end": 265.921,
-      "text": "Look where the times overlap."
+      "start": 364.604,
+      "end": 368.981,
+      "text": "If timings wobble by two percent, a claimed\nhalf-percent gain"
     },
     {
-      "start": 265.921,
-      "end": 269.188,
-      "text": "A careful batch nearly matches a huge\nparallel search."
+      "start": 368.981,
+      "end": 374.29,
+      "text": "is an illusion\u2014and accepting noise fills\nyour codebase with fragile bloat."
     },
     {
-      "start": 269.188,
-      "end": 272.878,
-      "text": "Where does the machinery directing that\nsearch actually live?"
+      "start": 374.74,
+      "end": 379.424,
+      "text": "Pillar three is the Git Ratchet\u2014a one-way\ngear for code quality."
     },
     {
-      "start": 273.528,
-      "end": 276.258,
-      "text": "You could start by looking for command-line\ncoding"
+      "start": 379.424,
+      "end": 382.644,
+      "text": "Every hypothesis begins from a clean commit."
     },
     {
-      "start": 276.258,
-      "end": 278.824,
-      "text": "agents installed by students on the login\nnode."
+      "start": 382.644,
+      "end": 385.937,
+      "text": "If the change passes the oracle and beats\nthe"
     },
     {
-      "start": 278.824,
-      "end": 279.697,
-      "text": "The count there?"
+      "start": 385.937,
+      "end": 390.621,
+      "text": "stopwatch past the noise floor, commit and\nadvance the baseline."
     },
     {
-      "start": 279.697,
-      "end": 280.353,
-      "text": "Zero agents."
+      "start": 390.621,
+      "end": 394.28,
+      "text": "Otherwise, run git checkout and snap cleanly\nback."
     },
     {
-      "start": 280.353,
-      "end": 282.864,
-      "text": "Remember that little experiment with\nhostname?"
+      "start": 394.73,
+      "end": 405.63,
+      "text": "Put all three pillars together, and the core\nhillclimbing loop is literally ten lines of\ncode: propose one focused edit, sync to the\nGPU,"
     },
     {
-      "start": 283.214,
-      "end": 285.57,
-      "text": "Let\u2019s build a working version of the trick."
+      "start": 405.63,
+      "end": 416.45,
+      "text": "run the locked oracle and median stopwatch,\ncommit verified wins, or roll back and log\nwhat failed so the agent learns on the next\nstep."
     },
     {
-      "start": 285.57,
-      "end": 288.255,
-      "text": "Your agent sits beside your editor on the\nlaptop."
+      "start": 416.95,
+      "end": 420.893,
+      "text": "That ratchet turns failed ideas into zero-\ncost learning."
     },
     {
-      "start": 288.255,
-      "end": 292.31,
-      "text": "It can read the Git history, change a\nkernel, and check the patch locally."
+      "start": 420.893,
+      "end": 424.906,
+      "text": "Stop hand-tuning in the dark\u2014let the harness\nrun hundreds"
     },
     {
-      "start": 292.66,
-      "end": 295.792,
-      "text": "Bundle the changes into an archive and send\nit across."
+      "start": 424.906,
+      "end": 428.99,
+      "text": "of safe experiments while you focus on\nsteering the ideas."
     },
     {
-      "start": 295.792,
-      "end": 298.634,
-      "text": "Suppose the change is simply to try a wider\ntile."
+      "start": 432.59,
+      "end": 437.392,
+      "text": "Once one verified loop works smoothly,\nscaling up is surprisingly simple."
     },
     {
-      "start": 298.634,
-      "end": 303.1,
-      "text": "Give that version its own directory so\nanother experiment can\u2019t overwrite it."
+      "start": 437.392,
+      "end": 441.997,
+      "text": "Instead of gambling your whole evening on\none optimization guess, fork"
     },
     {
-      "start": 303.45,
-      "end": 307.038,
-      "text": "An SSH command starts srun, asking Slurm for\none GPU."
+      "start": 441.997,
+      "end": 446.47,
+      "text": "parallel Git branches and let multiple\nhypotheses race side by side."
     },
     {
-      "start": 307.038,
-      "end": 312.319,
-      "text": "The compute node builds the variant, runs a\nshort test, and releases the card."
+      "start": 446.82,
+      "end": 453.628,
+      "text": "In the organizer's own demonstration run,\njust thirty-two human prompts steered five\nAI models across roughly"
     },
     {
-      "start": 312.319,
-      "end": 315.162,
-      "text": "The whole visit might take under a minute."
+      "start": 453.628,
+      "end": 460.56,
+      "text": "one point eight eight billion tokens\u2014driving\nruntime all the way down to fourteen point\nsix eight milliseconds."
     },
     {
-      "start": 315.512,
-      "end": 316.882,
-      "text": "What should come back?"
+      "start": 461.01,
+      "end": 464.768,
+      "text": "And here is the most liberating number in\nthe entire study:"
     },
     {
-      "start": 316.882,
-      "end": 318.751,
-      "text": "For this example, two numbers."
+      "start": 464.768,
+      "end": 469.098,
+      "text": "roughly eighty percent of those parallel\nbranches died as dead ends."
     },
     {
-      "start": 318.751,
-      "end": 322.738,
-      "text": "Elapsed time, and how far the answer strayed\nfrom the reference."
+      "start": 469.098,
+      "end": 472.346,
+      "text": "They broke precision, missed memory targets,\nor ran"
     },
     {
-      "start": 322.738,
-      "end": 326.288,
-      "text": "Print them as JSON and the laptop can read\nthem directly."
+      "start": 472.346,
+      "end": 476.231,
+      "text": "slower\u2014and the harness pruned every single\none automatically."
     },
     {
-      "start": 326.638,
-      "end": 328.716,
-      "text": "Now SSH acts like a function call."
+      "start": 476.231,
+      "end": 481.39,
+      "text": "Cheap exploration plus strict verification\nbeats guessing right on the first try."
     },
     {
-      "start": 328.716,
-      "end": 330.917,
-      "text": "The laptop remembers which tile won."
+      "start": 481.89,
+      "end": 486.556,
+      "text": "Of course, automation on shared hardware\ncomes with real responsibility."
     },
     {
-      "start": 330.917,
-      "end": 333.24,
-      "text": "The next call can run on a fresh node."
+      "start": 486.556,
+      "end": 490.768,
+      "text": "Remember, thirty-three students were sharing\njust four V100 GPUs."
     },
     {
-      "start": 333.24,
-      "end": 336.358,
-      "text": "But who decides whether that error is small\nenough?"
+      "start": 490.768,
+      "end": 494.85,
+      "text": "One careless script that hogs a node can\nstall an entire class."
     },
     {
-      "start": 337.008,
-      "end": 339.563,
-      "text": "Suppose you tell a language model, \u201cMake\nthis"
+      "start": 495.25,
+      "end": 498.943,
+      "text": "Top teams lived by three simple rules of\ncluster etiquette."
     },
     {
-      "start": 339.563,
-      "end": 343.198,
-      "text": "a hundred times faster.\u201d It tries rounding\nintermediate results."
+      "start": 498.943,
+      "end": 503.951,
+      "text": "First, keep jobs under sixty seconds\u2014first\nplace finished eighty-nine percent of"
     },
     {
-      "start": 343.198,
-      "end": 344.731,
-      "text": "The time drops beautifully."
+      "start": 503.951,
+      "end": 508.145,
+      "text": "jobs under a minute, and third place ninety-\nsix point five percent."
     },
     {
-      "start": 344.731,
-      "end": 347.4,
-      "text": "There\u2019s just one small problem with the\nanswer."
+      "start": 508.145,
+      "end": 510.9,
+      "text": "Second, isolate or lock shared build folders"
     },
     {
-      "start": 347.75,
-      "end": 350.307,
-      "text": "Imagine a grid cell whose correct value is\none."
+      "start": 510.9,
+      "end": 513.779,
+      "text": "so parallel compiles never corrupt each\nother."
     },
     {
-      "start": 350.307,
-      "end": 352.484,
-      "text": "Your new solver says one point zero one."
+      "start": 513.779,
+      "end": 517.41,
+      "text": "Third, release the GPU the moment your\nbenchmark finishes."
     },
     {
-      "start": 352.484,
-      "end": 355.694,
-      "text": "Would you even see the difference in a\npicture of the grid?"
+      "start": 517.86,
+      "end": 523.121,
+      "text": "Short, clean jobs aren't merely polite\u2014they\naccelerate you too."
     },
     {
-      "start": 356.044,
-      "end": 356.989,
-      "text": "The judge would."
+      "start": 523.121,
+      "end": 528.883,
+      "text": "Quick bursts let the Slurm scheduler\ninterleave dozens of experiments"
     },
     {
-      "start": 356.989,
-      "end": 359.764,
-      "text": "At one, the allowed error is eleven\nmillionths."
+      "start": 528.883,
+      "end": 534.06,
+      "text": "per hour, leaving every GPU clean and fast\nfor your teammates."
     },
     {
-      "start": 359.764,
-      "end": 361.83,
-      "text": "Our shortcut missed by a hundredth."
+      "start": 537.61,
+      "end": 542.803,
+      "text": "Step back, and the entire Empty Terminal\nParadox reduces to one clean"
     },
     {
-      "start": 361.83,
-      "end": 366.436,
-      "text": "So we need an independent calculation whose\nanswer the optimizer has to match."
+      "start": 542.803,
+      "end": 550.33,
+      "text": "law of engineering: progress equals\nhypotheses tested per hour, multiplied by\nverification fidelity."
     },
     {
-      "start": 366.786,
-      "end": 367.9,
-      "text": "That\u2019s the oracle."
+      "start": 550.88,
+      "end": 553.772,
+      "text": "Notice it is a product, not a sum."
     },
     {
-      "start": 367.9,
-      "end": 370.375,
-      "text": "Compute a reference in double precision."
+      "start": 553.772,
+      "end": 557.854,
+      "text": "Manual typing in an interactive terminal\nstarves"
     },
     {
-      "start": 370.375,
-      "end": 375.077,
-      "text": "Apply the tolerances from spec.py to every\ngrid cell and every energy value."
+      "start": 557.854,
+      "end": 561.766,
+      "text": "the first term\u2014your hypotheses per hour\ncrawl."
     },
     {
-      "start": 375.077,
-      "end": 377.49,
-      "text": "Only a passing candidate gets a timing."
+      "start": 561.766,
+      "end": 565.167,
+      "text": "Letting an AI agent run loose without an"
     },
     {
-      "start": 377.84,
-      "end": 379.685,
-      "text": "Which inputs should we check?"
+      "start": 565.167,
+      "end": 570.1,
+      "text": "inviolable oracle drives the second term\nstraight to zero."
     },
     {
-      "start": 379.685,
-      "end": 384.839,
-      "text": "Stretch diffusion to 160 steps on a grid two\nthousand and forty-eight cells wide."
+      "start": 570.55,
+      "end": 576.655,
+      "text": "Push both terms high, and your role becomes\nthe most rewarding part of engineering: you\nbring"
     },
     {
-      "start": 384.839,
-      "end": 387.702,
-      "text": "Test attention with over ten thousand\npoints."
+      "start": 576.655,
+      "end": 585.19,
+      "text": "the architecture, the intuition, and the\nscientific taste\u2014while your automated\nharness converts raw curiosity into verified\nspeed."
     },
     {
-      "start": 387.702,
-      "end": 390.056,
-      "text": "Concentrate deposits at six hotspots."
+      "start": 585.64,
+      "end": 587.595,
+      "text": "Stop hand-tuning in the dark."
     },
     {
-      "start": 390.406,
-      "end": 391.449,
-      "text": "Try N equal to D."
+      "start": 587.595,
+      "end": 591.841,
+      "text": "Build the oracle, clear the stopwatch, lock\nthe git ratchet\u2014and"
     },
     {
-      "start": 391.449,
-      "end": 394.15,
-      "text": "Matching shapes can expose that storage bug."
+      "start": 591.841,
+      "end": 596.02,
+      "text": "let the loop run hundreds of safe\nexperiments while you steer."
     },
     {
-      "start": 394.15,
-      "end": 396.728,
-      "text": "Once the oracle locks in truth, how do you"
+      "start": 596.62,
+      "end": 599.213,
+      "text": "Yet a much harder question now arrives."
     },
     {
-      "start": 396.728,
-      "end": 400.534,
-      "text": "make the search itself climb cleanly instead\nof chasing noise?"
+      "start": 599.213,
+      "end": 603.468,
+      "text": "When your agent writes ten thousand lines of\nGPU code overnight,"
     },
     {
-      "start": 401.184,
-      "end": 402.133,
-      "text": "Here\u2019s a trick."
+      "start": 603.468,
+      "end": 607.457,
+      "text": "how do you actually trust code that no human\ncan fully read?"
     },
     {
-      "start": 402.133,
-      "end": 407.635,
-      "text": "Take the solver that just passed our oracle,\nrun it twice, and keep the faster version."
-    },
-    {
-      "start": 407.635,
-      "end": 409.722,
-      "text": "How much better did the code get?"
-    },
-    {
-      "start": 409.722,
-      "end": 410.544,
-      "text": "Exactly zero."
-    },
-    {
-      "start": 410.894,
-      "end": 413.121,
-      "text": "Now imagine doing that all afternoon."
-    },
-    {
-      "start": 413.121,
-      "end": 414.747,
-      "text": "A cold cache slows one run."
-    },
-    {
-      "start": 414.747,
-      "end": 416.372,
-      "text": "Another waits in the queue."
-    },
-    {
-      "start": 416.372,
-      "end": 418.299,
-      "text": "Start the clock after that wait."
-    },
-    {
-      "start": 418.299,
-      "end": 421.67,
-      "text": "Otherwise your agent might optimize for a\nshorter queue."
-    },
-    {
-      "start": 422.02,
-      "end": 424.606,
-      "text": "And look at these two V100s on cn01."
-    },
-    {
-      "start": 424.606,
-      "end": 426.833,
-      "text": "One gets sixteen lanes of PCIe."
-    },
-    {
-      "start": 426.833,
-      "end": 428.269,
-      "text": "The other gets four."
-    },
-    {
-      "start": 428.269,
-      "end": 432.22,
-      "text": "Send the same grid to each, and watch when\nthey finish."
-    },
-    {
-      "start": 432.57,
-      "end": 433.9,
-      "text": "So check the link first."
-    },
-    {
-      "start": 433.9,
-      "end": 438.057,
-      "text": "Warm up both versions, time them repeatedly,\nthen line up the measurements."
-    },
-    {
-      "start": 438.057,
-      "end": 441.882,
-      "text": "See how little the middle dot moves when I\ndrag the slowest one away?"
-    },
-    {
-      "start": 442.232,
-      "end": 444.028,
-      "text": "That middle dot is the median."
-    },
-    {
-      "start": 444.028,
-      "end": 445.705,
-      "text": "Compare the two yellow dots."
-    },
-    {
-      "start": 445.705,
-      "end": 449.297,
-      "text": "If the difference gets lost in the scatter,\nrevert the edit."
-    },
-    {
-      "start": 449.297,
-      "end": 453.728,
-      "text": "If a speedup survives repeated comparisons\nand passes the oracle, keep it."
-    },
-    {
-      "start": 454.078,
-      "end": 456.591,
-      "text": "A faster wrong answer snaps right back."
-    },
-    {
-      "start": 456.591,
-      "end": 458.975,
-      "text": "Record each decision in decision.tsv."
-    },
-    {
-      "start": 458.975,
-      "end": 463.227,
-      "text": "Now the next experiment starts from the last\nverified improvement."
-    },
-    {
-      "start": 463.227,
-      "end": 466.126,
-      "text": "You can even hand that file to another\nmodel."
-    },
-    {
-      "start": 466.776,
-      "end": 471.56,
-      "text": "Follow PR #2 through five models and 1.88\nbillion tokens."
-    },
-    {
-      "start": 471.56,
-      "end": 476.092,
-      "text": "The PyTorch reference takes 561\nmilliseconds, roughly."
-    },
-    {
-      "start": 476.092,
-      "end": 478.274,
-      "text": "Diffusion alone takes 403."
-    },
-    {
-      "start": 478.274,
-      "end": 480.12,
-      "text": "Where would you start?"
-    },
-    {
-      "start": 480.47,
-      "end": 484.504,
-      "text": "Muse Ember keeps a tile on the chip through\nfour diffusion steps."
-    },
-    {
-      "start": 484.504,
-      "end": 487.669,
-      "text": "An early attention kernel has a shared\nmemory race."
-    },
-    {
-      "start": 487.669,
-      "end": 489.344,
-      "text": "Add a barrier, check again."
-    },
-    {
-      "start": 489.344,
-      "end": 490.958,
-      "text": "Under ninety milliseconds."
-    },
-    {
-      "start": 491.308,
-      "end": 493.967,
-      "text": "Astra notices something the tile can\u2019t fix."
-    },
-    {
-      "start": 493.967,
-      "end": 497.368,
-      "text": "Why wait for the grid while attention could\nbe running?"
-    },
-    {
-      "start": 497.368,
-      "end": 502.006,
-      "text": "Overlap those operations, pin the buffers,\nand move softmax into registers."
-    },
-    {
-      "start": 502.006,
-      "end": 503.428,
-      "text": "Forty-two milliseconds."
-    },
-    {
-      "start": 503.778,
-      "end": 507.626,
-      "text": "Then comes the instruction, \u201cMega swarming.\u201d\nTen DeepSeek agents"
-    },
-    {
-      "start": 507.626,
-      "end": 511.654,
-      "text": "explore different ways to split numbers into\nhalf precision pieces."
-    },
-    {
-      "start": 511.654,
-      "end": 513.398,
-      "text": "Tensor Cores handle the tail."
-    },
-    {
-      "start": 513.398,
-      "end": 515.562,
-      "text": "Double precision protects the peaks."
-    },
-    {
-      "start": 515.912,
-      "end": 520.316,
-      "text": "The next prompt is just two Chinese\ncharacters meaning \u201ccontinue\u201d."
-    },
-    {
-      "start": 520.316,
-      "end": 525.388,
-      "text": "Orchestrator V2 takes eight steps per tile\nin FP32 and replays a CUDA Graph."
-    },
-    {
-      "start": 525.388,
-      "end": 526.856,
-      "text": "Eighteen milliseconds."
-    },
-    {
-      "start": 527.206,
-      "end": 530.257,
-      "text": "Neon rearranges memory for FlashAttention,\nshrinks"
-    },
-    {
-      "start": 530.257,
-      "end": 533.125,
-      "text": "the upload, and bounds the approximation\nerror."
-    },
-    {
-      "start": 533.125,
-      "end": 534.65,
-      "text": "Fourteen point six eight."
-    },
-    {
-      "start": 534.65,
-      "end": 537.091,
-      "text": "A fresh model can escape a local optimum"
-    },
-    {
-      "start": 537.091,
-      "end": 540.142,
-      "text": "by questioning what the last one took for\ngranted."
-    },
-    {
-      "start": 540.792,
-      "end": 542.527,
-      "text": "That staircase hides something."
-    },
-    {
-      "start": 542.527,
-      "end": 545.045,
-      "text": "Thirty-two human prompts produced nearly\nnine"
-    },
-    {
-      "start": 545.045,
-      "end": 547.898,
-      "text": "thousand commands and nine hundred sixty-two\nedits."
-    },
-    {
-      "start": 547.898,
-      "end": 551.088,
-      "text": "Where did all that work go between those\nfive tidy steps?"
-    },
-    {
-      "start": 551.438,
-      "end": 553.372,
-      "text": "Look at another search, PR #18."
-    },
-    {
-      "start": 553.372,
-      "end": 557.116,
-      "text": "A hundred and twenty-seven lanes explored\nideas in parallel."
-    },
-    {
-      "start": 557.116,
-      "end": 559.176,
-      "text": "Fifteen more tried to break them."
-    },
-    {
-      "start": 559.176,
-      "end": 562.67,
-      "text": "Picture each branch as a question about the\nsame solver."
-    },
-    {
-      "start": 563.02,
-      "end": 567.394,
-      "text": "Back in PR #2, here are three particularly\ntempting branches."
-    },
-    {
-      "start": 567.394,
-      "end": 568.542,
-      "text": "Watch the clock."
-    },
-    {
-      "start": 568.542,
-      "end": 570.478,
-      "text": "Under sixteen milliseconds."
-    },
-    {
-      "start": 570.478,
-      "end": 571.554,
-      "text": "Almost fifteen."
-    },
-    {
-      "start": 571.554,
-      "end": 574.924,
-      "text": "And finally, for the first time, under\nfifteen."
-    },
-    {
-      "start": 575.274,
-      "end": 577.971,
-      "text": "That last one even passed the energy check."
-    },
-    {
-      "start": 577.971,
-      "end": 580.104,
-      "text": "But a deposit shifted on the grid."
-    },
-    {
-      "start": 580.104,
-      "end": 583.114,
-      "text": "One cell missed tolerance by sixty-four\npercent."
-    },
-    {
-      "start": 583.114,
-      "end": 584.369,
-      "text": "Check the other two."
-    },
-    {
-      "start": 584.369,
-      "end": 585.498,
-      "text": "Both fail as well."
-    },
-    {
-      "start": 585.848,
-      "end": 588.432,
-      "text": "What about overlapping even more work?"
-    },
-    {
-      "start": 588.432,
-      "end": 589.792,
-      "text": "Correct, but slower."
-    },
-    {
-      "start": 589.792,
-      "end": 591.968,
-      "text": "Synchronization ate the savings."
-    },
-    {
-      "start": 591.968,
-      "end": 596.388,
-      "text": "Bypassing the processor cache also cost\nabout half a millisecond."
-    },
-    {
-      "start": 596.388,
-      "end": 598.088,
-      "text": "Both branches get pruned."
-    },
-    {
-      "start": 598.438,
-      "end": 601.08,
-      "text": "Now trace the path that actually survived."
-    },
-    {
-      "start": 601.08,
-      "end": 604.665,
-      "text": "A new attention layout here, a smaller grid\nupload there."
-    },
-    {
-      "start": 604.665,
-      "end": 607.118,
-      "text": "The next agent can combine those ideas."
-    },
-    {
-      "start": 607.118,
-      "end": 609.382,
-      "text": "How many cluster jobs did that take?"
-    },
-    {
-      "start": 610.032,
-      "end": 612.14,
-      "text": "Plot all 28 passing submissions."
-    },
-    {
-      "start": 612.14,
-      "end": 614.117,
-      "text": "Farther right means more jobs."
-    },
-    {
-      "start": 614.117,
-      "end": 615.961,
-      "text": "Lower means a faster solver."
-    },
-    {
-      "start": 615.961,
-      "end": 620.112,
-      "text": "How far to the right would you expect the\nfastest entry to sit?"
-    },
-    {
-      "start": 620.462,
-      "end": 625.922,
-      "text": "The fastest solver ran 1,484 jobs and used\n609 GPU-minutes."
-    },
-    {
-      "start": 625.922,
-      "end": 632.678,
-      "text": "The runner-up ran fewer than half as many\njobs, yet used 967 GPU-minutes."
-    },
-    {
-      "start": 633.028,
-      "end": 634.108,
-      "text": "Look farther left."
-    },
-    {
-      "start": 634.108,
-      "end": 638.668,
-      "text": "One entry compiled a hundred and four\nvariants across just thirty-four jobs."
-    },
-    {
-      "start": 638.668,
-      "end": 643.828,
-      "text": "Another tested locally and needed less than\na minute of cluster time across four jobs."
-    },
-    {
-      "start": 644.178,
-      "end": 647.405,
-      "text": "There\u2019s something else missing from that\nhorizontal axis."
-    },
-    {
-      "start": 647.405,
-      "end": 649.217,
-      "text": "These pull requests were public."
-    },
-    {
-      "start": 649.217,
-      "end": 651.935,
-      "text": "On December twenty-first, a solver showed\nhow to"
-    },
-    {
-      "start": 651.935,
-      "end": 654.426,
-      "text": "cut the grid into slanted bands across time."
-    },
-    {
-      "start": 654.776,
-      "end": 659.63,
-      "text": "The next afternoon, split precision Tensor\nCores and eight-step tiles were on display."
-    },
-    {
-      "start": 659.63,
-      "end": 663.92,
-      "text": "That evening, a solver packed each uploaded\ncell into just twenty-four bits."
-    },
-    {
-      "start": 663.92,
-      "end": 666.008,
-      "text": "Everyone could inspect those choices."
-    },
-    {
-      "start": 666.358,
-      "end": 668.589,
-      "text": "PR #10 led on December 24."
-    },
-    {
-      "start": 668.589,
-      "end": 672.449,
-      "text": "By cutoff, PR #18 reached 10.78\nmilliseconds."
-    },
-    {
-      "start": 672.449,
-      "end": 677.854,
-      "text": "Each public experiment gives everyone a new\nhypothesis to test."
-    },
-    {
-      "start": 678.504,
-      "end": 681.726,
-      "text": "Now put yourself at the back of this queue."
-    },
-    {
-      "start": 681.726,
-      "end": 684.273,
-      "text": "Four V100s served the whole class."
-    },
-    {
-      "start": 684.273,
-      "end": 687.72,
-      "text": "With 3,660 jobs, how soon will you get a\nturn?"
-    },
-    {
-      "start": 688.07,
-      "end": 689.533,
-      "text": "First, watch this slot."
-    },
-    {
-      "start": 689.533,
-      "end": 693.287,
-      "text": "A benchmark finishes, but its interactive\nshell stays open."
-    },
-    {
-      "start": 693.287,
-      "end": 694.687,
-      "text": "The queue still waits."
-    },
-    {
-      "start": 694.687,
-      "end": 699.014,
-      "text": "Submit a short batch job that exits as soon\nas the measurement ends."
-    },
-    {
-      "start": 699.364,
-      "end": 703.409,
-      "text": "In both searches, around nine jobs out of\nten finished in under a minute."
-    },
-    {
-      "start": 703.409,
-      "end": 707.62,
-      "text": "Every time a job exits, the scheduler gets\nanother chance to let someone in."
-    },
-    {
-      "start": 707.97,
-      "end": 710.383,
-      "text": "Second, catch cheap mistakes locally."
-    },
-    {
-      "start": 710.383,
-      "end": 711.492,
-      "text": "Check the syntax."
-    },
-    {
-      "start": 711.492,
-      "end": 712.992,
-      "text": "Match the input shapes."
-    },
-    {
-      "start": 712.992,
-      "end": 714.036,
-      "text": "Run a tiny case."
-    },
-    {
-      "start": 714.036,
-      "end": 719.058,
-      "text": "A missing bracket ought to cost you a\nkeystroke, and your classmates nothing."
-    },
-    {
-      "start": 719.408,
-      "end": 723.697,
-      "text": "Third, suppose two agents rebuild the same\nlibrary at once."
-    },
-    {
-      "start": 723.697,
-      "end": 725.37,
-      "text": "Give the writer a lock."
-    },
-    {
-      "start": 725.37,
-      "end": 729.005,
-      "text": "PR #2 used flock in fifty-six of ninety-five\njobs."
-    },
-    {
-      "start": 729.005,
-      "end": 731.84,
-      "text": "Set a hard time limit on each job, too."
-    },
-    {
-      "start": 732.19,
-      "end": 734.056,
-      "text": "Fourth, remember those two links?"
-    },
-    {
-      "start": 734.056,
-      "end": 736.261,
-      "text": "Measure the bandwidth you actually got."
-    },
-    {
-      "start": 736.261,
-      "end": 737.392,
-      "text": "Tag the run with it."
-    },
-    {
-      "start": 737.392,
-      "end": 742.198,
-      "text": "Resubmitting until you land on the wider\nlink puts everyone through that queue again."
-    },
-    {
-      "start": 742.848,
-      "end": 746.024,
-      "text": "Think back to our trick of running identical\ncode twice."
-    },
-    {
-      "start": 746.024,
-      "end": 748.86,
-      "text": "Suppose we could do that a thousand times an\nhour."
-    },
-    {
-      "start": 748.86,
-      "end": 751.128,
-      "text": "How many new ideas would we have tested?"
-    },
-    {
-      "start": 751.478,
-      "end": 752.77,
-      "text": "Change the experiment."
-    },
-    {
-      "start": 752.77,
-      "end": 757.41,
-      "text": "Give one agent the grid layout, another the\narithmetic, and a third the upload."
-    },
-    {
-      "start": 757.41,
-      "end": 760.934,
-      "text": "Now the same hour can tell you three quite\ndifferent things."
-    },
-    {
-      "start": 761.284,
-      "end": 763.737,
-      "text": "But let a single wrong cell slip past the"
-    },
-    {
-      "start": 763.737,
-      "end": 767.208,
-      "text": "checker, and every branch built on that\nresult is suspect."
-    },
-    {
-      "start": 767.208,
-      "end": 770.14,
-      "text": "That\u2019s why the oracle belongs inside every\ncycle."
-    },
-    {
-      "start": 770.49,
-      "end": 772.677,
-      "text": "Here\u2019s a rule of thumb for discovery."
-    },
-    {
-      "start": 772.677,
-      "end": 775.691,
-      "text": "Multiply verified cycles per hour by the\nstrictness"
-    },
-    {
-      "start": 775.691,
-      "end": 778.764,
-      "text": "of your oracle and the diversity of your\nhypotheses."
-    },
-    {
-      "start": 778.764,
-      "end": 781.482,
-      "text": "Imagine turning any one of those down to\nzero."
-    },
-    {
-      "start": 781.832,
-      "end": 784.837,
-      "text": "Over one week, the cluster ran thousands of\njobs."
-    },
-    {
-      "start": 784.837,
-      "end": 787.351,
-      "text": "A human could type \u201ccontinue,\u201d walk away,"
-    },
-    {
-      "start": 787.351,
-      "end": 790.355,
-      "text": "and return to find a different algorithm\nwaiting."
-    },
-    {
-      "start": 790.355,
-      "end": 793.544,
-      "text": "Who chose the question that algorithm had to\nanswer?"
-    },
-    {
-      "start": 793.894,
-      "end": 795.918,
-      "text": "Next comes the hardest question of all."
-    },
-    {
-      "start": 795.918,
-      "end": 799.343,
-      "text": "When one prompt inside a tight harness beats\nyears of hand-tuning,"
-    },
-    {
-      "start": 799.343,
-      "end": 802.561,
-      "text": "what happens when those agents try to break\neach other\u2019s code?"
-    },
-    {
-      "start": 802.561,
-      "end": 804.118,
-      "text": "And what\u2019s left for the human?"
+      "start": 607.457,
+      "end": 608.92,
+      "text": "That is Episode Three."
     }
   ],
   "drift_report": [
     {
-      "scene": "S01_EmptyHistoryParadox",
-      "video_s": 72.37,
-      "audio_s": 72.48,
-      "drift_s": -0.11
-    },
-    {
-      "scene": "S02_ClusterPulse173Hours",
-      "video_s": 64.97,
-      "audio_s": 65.09,
+      "scene": "C01_EmptyTerminalHook",
+      "video_s": 88.53,
+      "audio_s": 88.65,
       "drift_s": -0.12
     },
     {
-      "scene": "S03_InverseLawScatter",
-      "video_s": 65.43,
-      "audio_s": 65.5,
-      "drift_s": -0.07
+      "scene": "C02_FourMethodTiers",
+      "video_s": 95.6,
+      "audio_s": 95.73,
+      "drift_s": -0.13
     },
     {
-      "scene": "S04_FiveArchetypes",
-      "video_s": 70.4,
-      "audio_s": 70.46,
-      "drift_s": -0.06
-    },
-    {
-      "scene": "S05_LaptopOverSSH",
-      "video_s": 63.4,
-      "audio_s": 63.48,
+      "scene": "C03_LaptopOverSSH",
+      "video_s": 100.6,
+      "audio_s": 100.68,
       "drift_s": -0.08
     },
     {
-      "scene": "S06_FormalSpecOracle",
-      "video_s": 64.03,
-      "audio_s": 64.18,
-      "drift_s": -0.15
+      "scene": "C04_ThreePillarHarness",
+      "video_s": 144.8,
+      "audio_s": 144.93,
+      "drift_s": -0.13
     },
     {
-      "scene": "S07_NoiseClearedRatchet",
-      "video_s": 65.43,
-      "audio_s": 65.59,
-      "drift_s": -0.16
-    },
-    {
-      "scene": "S08_FiveModelRelay",
-      "video_s": 73.9,
-      "audio_s": 74.02,
+      "scene": "C05_SwarmAndEtiquette",
+      "video_s": 104.9,
+      "audio_s": 105.02,
       "drift_s": -0.12
     },
     {
-      "scene": "S09_SwarmDeadEnds",
-      "video_s": 69.1,
-      "audio_s": 69.24,
-      "drift_s": -0.14
-    },
-    {
-      "scene": "S10_ComputeEconomics",
-      "video_s": 68.43,
-      "audio_s": 68.47,
-      "drift_s": -0.04
-    },
-    {
-      "scene": "S11_ClusterEtiquette",
-      "video_s": 64.2,
-      "audio_s": 64.34,
-      "drift_s": -0.14
-    },
-    {
-      "scene": "S12_FeedbackBandwidthBridge",
-      "video_s": 61.8,
-      "audio_s": 61.92,
-      "drift_s": -0.12
+      "scene": "C06_LawOfFeedbackBandwidth",
+      "video_s": 75.0,
+      "audio_s": 75.06,
+      "drift_s": -0.06
     }
   ]
 }

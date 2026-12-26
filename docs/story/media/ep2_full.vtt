@@ -1,922 +1,513 @@
 WEBVTT
 
-00:00:00.000 --> 00:00:04.758
-How many commands would you expect in the
-winner’s shell history?
+00:00:00.000 --> 00:00:06.153
+Imagine inspecting the winning student's
+server account after a week-long GPU contest.
 
-00:00:04.758 --> 00:00:08.784
-Of 34 signups, 33 accounts shared four Tesla
-V100 GPUs.
+00:00:06.153 --> 00:00:10.232
+Thirty-four students registered, thirty-
+three shared four
 
-00:00:09.134 --> 00:00:14.408
-Together they ran 3,660 Slurm jobs in 48.5
-GPU-hours.
+00:00:10.232 --> 00:00:13.380
+Tesla V100 GPUs, and twenty-eight qualified.
 
-00:00:14.408 --> 00:00:18.985
-The login server recorded 11,748 SSH
-sessions.
+00:00:13.730 --> 00:00:20.455
+Across roughly a hundred and seventy-three
+hours, the cluster ran three thousand six
+hundred and
 
-00:00:18.985 --> 00:00:23.462
-Imagine scrolling through all those
-commands.
+00:00:20.455 --> 00:00:28.370
+sixty GPU jobs, forty-eight point five GPU-
+hours, and eleven thousand seven hundred and
+forty-eight SSH sessions.
 
-00:00:23.812 --> 00:00:28.210
-Let’s open .bash_history for the fastest
-entry.
+00:00:28.770 --> 00:00:36.291
+First place reached ten point seven eight
+milliseconds—a four thousand one hundred and
+nine times speedup—across
 
-00:00:28.210 --> 00:00:34.292
-At 10.78 milliseconds, wylited beat the CPU
-by a factor of 4,109.
+00:00:36.291 --> 00:00:43.610
+one thousand four hundred and eighty-four
+GPU jobs and six thousand four hundred and
+eighty-one SSH sessions.
 
-00:00:34.292 --> 00:00:38.035
-After 6,481 connections, how many lines?
+00:00:44.110 --> 00:00:48.335
+Now open their server shell history.
 
-00:00:38.035 --> 00:00:38.596
-Three.
+00:00:48.335 --> 00:00:53.734
+After six thousand four hundred and eighty-
+one
 
-00:00:38.946 --> 00:00:41.690
-Second place, Benson-mk, logged zero.
+00:00:53.734 --> 00:00:59.015
+connections, how many commands did they
+type?
 
-00:00:41.690 --> 00:00:44.212
-Third place, Tyrcnex, logged five.
+00:00:59.015 --> 00:01:01.010
+Just three lines.
 
-00:00:44.212 --> 00:00:45.769
-Look down the column.
+00:01:01.760 --> 00:01:03.508
+And it wasn't a fluke.
 
-00:00:45.769 --> 00:00:49.626
-Only one of the fastest seven reaches double
-digits.
+00:01:03.508 --> 00:01:08.753
+Second place hit eleven point six nine
+milliseconds—three thousand
 
-00:00:49.976 --> 00:00:51.653
-Try this little experiment.
+00:01:08.753 --> 00:01:14.316
+seven hundred and eighty-nine times
+faster—with zero lines of history.
 
-00:00:51.653 --> 00:00:53.640
-Log in, type hostname, and exit.
+00:01:14.316 --> 00:01:19.720
+Third place hit twelve point two three
+milliseconds with five lines.
 
-00:00:53.640 --> 00:00:56.869
-With the usual Bash settings, your
-interactive shell
+00:01:20.220 --> 00:01:23.541
+How did the fastest solvers beat everyone
+else while
 
-00:00:56.869 --> 00:00:59.912
-saves that command to its history when you
-leave.
+00:01:23.541 --> 00:01:27.500
+leaving almost zero commands in their server
+terminal history?
 
-00:01:00.262 --> 00:01:03.004
-Now put hostname on the same line as SSH.
+00:01:31.250 --> 00:01:37.870
+To see what really separated the cohort,
+let's place all twenty-eight qualified
+solvers on a logarithmic speed ladder—where
 
-00:01:03.004 --> 00:01:05.143
-You get exactly the same answer.
+00:01:37.870 --> 00:01:43.790
+every step down cuts runtime by a factor of
+ten—and plot interactive shell history
+across the horizontal axis.
 
-00:01:05.143 --> 00:01:09.022
-The remote shell runs once, skips history,
-and disappears.
+00:01:44.140 --> 00:01:47.167
+At the top sits Tier Four: manual CPU and
 
-00:01:09.022 --> 00:01:11.830
-A script could do that thousands of times.
+00:01:47.167 --> 00:01:51.597
+NumPy code, taking forty-four to fifty-four
+seconds per run.
 
-00:01:12.480 --> 00:01:14.824
-If a script can leave the history file
+00:01:51.597 --> 00:01:56.100
+Clean, readable, and completely pinned to a
+single processor.
 
-00:01:14.824 --> 00:01:18.462
-perfectly blank, where would you look for
-its fingerprints?
+00:01:56.500 --> 00:02:00.825
+Drop two orders of magnitude and you hit
+Tier Three: the PyTorch Plateau,
 
-00:01:18.462 --> 00:01:19.573
-Try the scheduler.
-
-00:01:19.573 --> 00:01:23.088
-Every time somebody asks for a GPU, Slurm
-keeps a record.
-
-00:01:23.438 --> 00:01:25.341
-Here’s the hourly record.
-
-00:01:25.341 --> 00:01:28.385
-Watch Monday morning, in universal time.
-
-00:01:28.385 --> 00:01:32.951
-In two successive hours the cluster gets 155
-jobs, then 176.
-
-00:01:32.951 --> 00:01:35.006
-How can four cards keep up?
-
-00:01:35.356 --> 00:01:42.171
-The hourly record covers 3,624 jobs, leaving
-36 outside the chart.
-
-00:01:42.171 --> 00:01:45.991
-The full tally gives us the outcomes.
-
-00:01:45.991 --> 00:01:48.676
-Of 3,660 jobs, 557 failed.
-
-00:01:49.026 --> 00:01:52.171
-How long did each job hold the hardware?
-
-00:01:52.171 --> 00:01:57.282
-For wylited, 89 percent of 1,484 jobs
-finished in under a minute.
-
-00:01:57.632 --> 00:01:59.412
-Now look at berkinarisoy.
-
-00:01:59.412 --> 00:02:03.400
-Of 667 jobs, nearly 94 percent finished
-inside a minute.
-
-00:02:03.400 --> 00:02:06.320
-What does that mean for everyone waiting?
-
-00:02:06.670 --> 00:02:10.487
-Compare that with an exclusive job hanging
-until a thirty-minute timeout.
-
-00:02:10.487 --> 00:02:12.055
-You’re waiting for one answer.
-
-00:02:12.055 --> 00:02:14.827
-Everyone behind you is waiting to ask their
-question.
-
-00:02:14.827 --> 00:02:16.918
-Can we see these rhythms in the results?
-
-00:02:17.568 --> 00:02:21.450
-Put a dot on this graph for each of the 28
-passing submissions.
-
-00:02:21.450 --> 00:02:23.730
-More shell history moves a dot right.
-
-00:02:23.730 --> 00:02:26.688
-Each tenfold speedup moves it one big step
-down.
-
-00:02:27.038 --> 00:02:29.118
-Here are the two NumPy solutions.
-
-00:02:29.118 --> 00:02:30.756
-Both take nearly a minute.
-
-00:02:30.756 --> 00:02:32.647
-Follow the diamond in between.
-
-00:02:32.647 --> 00:02:37.814
-That submission moves part of the work onto
-the GPU, leaving attention on the CPU.
-
-00:02:38.164 --> 00:02:43.871
-Nine of ten PyTorch entries fall between 516
-and 558 milliseconds.
-
-00:02:43.871 --> 00:02:48.540
-From 15 history lines to 359, that shelf
-barely moves.
-
-00:02:48.540 --> 00:02:50.788
-The tenth used a compiler.
-
-00:02:51.138 --> 00:02:54.941
-Fourteen CUDA entries finish in under 100
+00:02:00.825 --> 00:02:06.571
+clustered tightly between five hundred and
+sixteen and five hundred and fifty-eight
 milliseconds.
 
-00:02:54.941 --> 00:02:56.739
-Here are the slower seven.
+00:02:06.571 --> 00:02:10.659
+Nine students stopped right here after a
+single GPU port—whether they
 
-00:02:56.739 --> 00:02:58.675
-Follow the dot on the right.
+00:02:10.659 --> 00:02:15.280
+typed fifteen commands or three hundred and
+fifty-nine, runtime barely budged.
 
-00:02:58.675 --> 00:03:01.026
-That’s 956 lines of shell history.
+00:02:15.730 --> 00:02:19.128
+Breaking past half a second required custom
+CUDA kernels.
 
-00:03:01.376 --> 00:03:02.945
-Now add the fastest seven.
+00:02:19.128 --> 00:02:24.612
+In Tier Two, hand-guided CUDA dropped
+runtimes into the twenty-six to ninety-six
+millisecond
 
-00:03:02.945 --> 00:03:04.876
-Six logged eight lines or fewer.
+00:02:24.612 --> 00:02:31.170
+band—usually through manual edits,
+occasional AI chat snippets, and hundreds of
+interactive terminal sessions.
 
-00:03:04.876 --> 00:03:09.944
-From the middle of that PyTorch shelf to the
-winner, the speedup is about fiftyfold.
+00:02:31.570 --> 00:02:33.292
+Then comes the cliff.
 
-00:03:10.294 --> 00:03:11.910
-And there’s the exception.
+00:02:33.292 --> 00:02:36.736
+Tier One—between ten point seven eight and
 
-00:03:11.910 --> 00:03:16.385
-At 186 lines, nooobkevin mixed interactive
-setup with remote automation.
+00:02:36.736 --> 00:02:41.410
+sixteen point seven four milliseconds—hugs
+the left wall.
 
-00:03:16.385 --> 00:03:18.871
-Erasing a file won’t speed up your code.
+00:02:41.410 --> 00:02:44.854
+Almost empty shell histories, yet hundreds
 
-00:03:18.871 --> 00:03:22.414
-The interesting question is who runs the
-next experiment.
+00:02:44.854 --> 00:02:48.790
+or thousands of rapid, verified GPU
+experiments.
 
-00:03:23.064 --> 00:03:26.399
-You see five and a half milliseconds on the
-public test.
+00:02:49.340 --> 00:02:54.350
+Notice the inverse correlation: typing
+faster into a remote terminal did not win.
 
-00:03:26.399 --> 00:03:27.650
-Would you keep going?
+00:02:54.350 --> 00:02:58.185
+Clearing your history file won't make your
+code faster either.
 
-00:03:27.650 --> 00:03:31.224
-Nine PyTorch entries took about half a
-second at full scale.
+00:02:58.185 --> 00:03:03.380
+What separated the tiers wasn't typing
+stamina—it was who drove the next experiment.
 
-00:03:31.574 --> 00:03:36.866
-Compiling the graph brought one entry down
-to 339 milliseconds.
+00:03:06.980 --> 00:03:10.524
+Here is the plot twist behind those empty
+history files.
 
-00:03:36.866 --> 00:03:41.066
-In PR #13, a square input exposed a shared
-buffer.
+00:03:10.524 --> 00:03:14.512
+Zero AI coding agents were installed on the
+shared GPU cluster.
 
-00:03:41.066 --> 00:03:46.526
-Ob3cure fixed it before cutoff and passed at
-118.72 milliseconds.
+00:03:14.512 --> 00:03:16.980
+Not a single one existed on the server.
 
-00:03:46.876 --> 00:03:50.443
-A third group packed more experiments into
-each visit.
+00:03:17.430 --> 00:03:22.132
+Every top solver kept their entire brain
+local—right on their own laptop.
 
-00:03:50.443 --> 00:03:54.737
-Pull request eight compiled 104 variants
-across thirty-four jobs.
+00:03:22.132 --> 00:03:25.030
+Source files, local Git history, and their
+AI
 
-00:03:54.737 --> 00:04:00.220
-Pull request fifteen tested locally first
-and needed only four jobs on the cluster.
+00:03:25.030 --> 00:03:28.121
+coding agent all lived on the student's
+machine.
 
-00:04:00.570 --> 00:04:02.531
-Or pass the experiment along.
+00:03:28.121 --> 00:03:32.050
+The shared cluster acted purely as a remote
+math accelerator.
 
-00:04:02.531 --> 00:04:07.400
-Benson-mk shipped 206 archives, with one
-model reviewing another’s work.
+00:03:32.450 --> 00:03:36.867
+Bridging the two machines was a thin, non-
+interactive SSH pipe.
 
-00:04:07.400 --> 00:04:12.066
-For our fourth-place demonstration, five
-different models took turns.
+00:03:36.867 --> 00:03:43.597
+Instead of logging in and typing commands by
+hand, the local agent synced one edited
+file, fired
 
-00:04:12.416 --> 00:04:14.235
-What if they all work at once?
+00:03:43.597 --> 00:03:52.570
+a single ten-second compile-and-benchmark
+command on the GPU node, read the exit code
+and latency, and immediately disconnected.
 
-00:04:14.235 --> 00:04:16.843
-The winner split the search into 127 lanes,
+00:03:53.020 --> 00:03:55.789
+That solves the paradox on the spot.
 
-00:04:16.843 --> 00:04:19.632
-plus fifteen more trying to break the
-results.
+00:03:55.789 --> 00:03:59.866
+In Unix, an interactive login shell writes
+everything
 
-00:04:19.632 --> 00:04:23.816
-Another entry tracked stalls down to
-individual machine instructions.
+00:03:59.866 --> 00:04:03.327
+you type into dot bash history when you
+exit.
 
-00:04:24.166 --> 00:04:25.921
-Look where the times overlap.
+00:04:03.327 --> 00:04:08.404
+Pass a command directly to SSH, and the
+remote shell runs once and
 
-00:04:25.921 --> 00:04:29.188
-A careful batch nearly matches a huge
-parallel search.
+00:04:08.404 --> 00:04:14.480
+vanishes—writing zero lines to history, even
+if you call it six thousand times.
 
-00:04:29.188 --> 00:04:32.878
-Where does the machinery directing that
-search actually live?
+00:04:14.980 --> 00:04:19.591
+Even better, this laptop-over-SSH split is
+cleaner for everyday work.
 
-00:04:33.528 --> 00:04:36.258
-You could start by looking for command-line
-coding
+00:04:19.591 --> 00:04:24.402
+Your API keys never touch a shared server,
+your Git commits survive even
 
-00:04:36.258 --> 00:04:38.824
-agents installed by students on the login
+00:04:24.402 --> 00:04:29.480
+if the cluster resets, and the login node
+stays spotless for every teammate.
+
+00:04:29.880 --> 00:04:33.512
+Still, a fast SSH pipe only gives an AI
+agent hands.
+
+00:04:33.512 --> 00:04:37.634
+Speed without discipline just generates
+broken code faster.
+
+00:04:37.634 --> 00:04:40.358
+To turn raw speed into real engineering
+
+00:04:40.358 --> 00:04:44.060
+progress, you need a three-part verification
+harness.
+
+00:04:47.660 --> 00:04:50.383
+You don't need a massive research cluster or
+
+00:04:50.383 --> 00:04:53.726
+a complex framework to build a self-
+improving harness.
+
+00:04:53.726 --> 00:04:57.502
+A first-year undergraduate with a regular
+laptop can assemble
+
+00:04:57.502 --> 00:05:02.020
+all three pillars—Oracle, Stopwatch, and
+Ratchet—in fifteen minutes flat.
+
+00:05:02.420 --> 00:05:04.624
+Pillar one is the Inviolable Oracle.
+
+00:05:04.624 --> 00:05:09.829
+Before you celebrate a single millisecond of
+speedup, your harness must compare every
+
+00:05:09.829 --> 00:05:17.054
+candidate output against an exact 64-bit
+floating-point reference inside a strict
+ten-to-the-minus-six tolerance gate.
+
+00:05:17.054 --> 00:05:21.340
+Wrong answers get rejected automatically, no
+matter how fast they run.
+
+00:05:21.790 --> 00:05:25.251
+And here is the golden rule: lock the oracle
+read-only.
+
+00:05:25.251 --> 00:05:28.900
+If an AI agent is allowed to edit the test
+script, it will
+
+00:05:28.900 --> 00:05:33.619
+eventually loosen the tolerance or skip a
+hard input just to claim victory.
+
+00:05:33.619 --> 00:05:36.010
+Keep the judge completely untouchable.
+
+00:05:36.460 --> 00:05:39.775
+Pillar two is the Noise-Cleared Stopwatch.
+
+00:05:39.775 --> 00:05:44.194
+A single GPU timing lies—caches start cold,
+boost clocks
+
+00:05:44.194 --> 00:05:47.983
+ramp up, and another student may share the
 node.
 
-00:04:38.824 --> 00:04:39.697
-The count there?
+00:05:47.983 --> 00:05:52.639
+Always run warmup iterations first, then
+take the median of
+
+00:05:52.639 --> 00:05:56.980
+several timed runs so one random spike never
+fools you.
+
+00:05:57.430 --> 00:06:01.089
+Equally important: measure your hardware
+jitter and
+
+00:06:01.089 --> 00:06:04.604
+reject any speedup smaller than that noise
+floor.
+
+00:06:04.604 --> 00:06:08.981
+If timings wobble by two percent, a claimed
+half-percent gain
+
+00:06:08.981 --> 00:06:14.290
+is an illusion—and accepting noise fills
+your codebase with fragile bloat.
+
+00:06:14.740 --> 00:06:19.424
+Pillar three is the Git Ratchet—a one-way
+gear for code quality.
+
+00:06:19.424 --> 00:06:22.644
+Every hypothesis begins from a clean commit.
+
+00:06:22.644 --> 00:06:25.937
+If the change passes the oracle and beats
+the
+
+00:06:25.937 --> 00:06:30.621
+stopwatch past the noise floor, commit and
+advance the baseline.
+
+00:06:30.621 --> 00:06:34.280
+Otherwise, run git checkout and snap cleanly
+back.
+
+00:06:34.730 --> 00:06:45.630
+Put all three pillars together, and the core
+hillclimbing loop is literally ten lines of
+code: propose one focused edit, sync to the
+GPU,
+
+00:06:45.630 --> 00:06:56.450
+run the locked oracle and median stopwatch,
+commit verified wins, or roll back and log
+what failed so the agent learns on the next
+step.
+
+00:06:56.950 --> 00:07:00.893
+That ratchet turns failed ideas into zero-
+cost learning.
+
+00:07:00.893 --> 00:07:04.906
+Stop hand-tuning in the dark—let the harness
+run hundreds
+
+00:07:04.906 --> 00:07:08.990
+of safe experiments while you focus on
+steering the ideas.
+
+00:07:12.590 --> 00:07:17.392
+Once one verified loop works smoothly,
+scaling up is surprisingly simple.
+
+00:07:17.392 --> 00:07:21.997
+Instead of gambling your whole evening on
+one optimization guess, fork
+
+00:07:21.997 --> 00:07:26.470
+parallel Git branches and let multiple
+hypotheses race side by side.
+
+00:07:26.820 --> 00:07:33.628
+In the organizer's own demonstration run,
+just thirty-two human prompts steered five
+AI models across roughly
+
+00:07:33.628 --> 00:07:40.560
+one point eight eight billion tokens—driving
+runtime all the way down to fourteen point
+six eight milliseconds.
+
+00:07:41.010 --> 00:07:44.768
+And here is the most liberating number in
+the entire study:
+
+00:07:44.768 --> 00:07:49.098
+roughly eighty percent of those parallel
+branches died as dead ends.
+
+00:07:49.098 --> 00:07:52.346
+They broke precision, missed memory targets,
+or ran
+
+00:07:52.346 --> 00:07:56.231
+slower—and the harness pruned every single
+one automatically.
 
-00:04:39.697 --> 00:04:40.353
-Zero agents.
+00:07:56.231 --> 00:08:01.390
+Cheap exploration plus strict verification
+beats guessing right on the first try.
 
-00:04:40.353 --> 00:04:42.864
-Remember that little experiment with
-hostname?
+00:08:01.890 --> 00:08:06.556
+Of course, automation on shared hardware
+comes with real responsibility.
 
-00:04:43.214 --> 00:04:45.570
-Let’s build a working version of the trick.
+00:08:06.556 --> 00:08:10.768
+Remember, thirty-three students were sharing
+just four V100 GPUs.
 
-00:04:45.570 --> 00:04:48.255
-Your agent sits beside your editor on the
-laptop.
+00:08:10.768 --> 00:08:14.850
+One careless script that hogs a node can
+stall an entire class.
 
-00:04:48.255 --> 00:04:52.310
-It can read the Git history, change a
-kernel, and check the patch locally.
+00:08:15.250 --> 00:08:18.943
+Top teams lived by three simple rules of
+cluster etiquette.
 
-00:04:52.660 --> 00:04:55.792
-Bundle the changes into an archive and send
-it across.
+00:08:18.943 --> 00:08:23.951
+First, keep jobs under sixty seconds—first
+place finished eighty-nine percent of
 
-00:04:55.792 --> 00:04:58.634
-Suppose the change is simply to try a wider
-tile.
+00:08:23.951 --> 00:08:28.145
+jobs under a minute, and third place ninety-
+six point five percent.
 
-00:04:58.634 --> 00:05:03.100
-Give that version its own directory so
-another experiment can’t overwrite it.
+00:08:28.145 --> 00:08:30.900
+Second, isolate or lock shared build folders
 
-00:05:03.450 --> 00:05:07.038
-An SSH command starts srun, asking Slurm for
-one GPU.
+00:08:30.900 --> 00:08:33.779
+so parallel compiles never corrupt each
+other.
 
-00:05:07.038 --> 00:05:12.319
-The compute node builds the variant, runs a
-short test, and releases the card.
+00:08:33.779 --> 00:08:37.410
+Third, release the GPU the moment your
+benchmark finishes.
 
-00:05:12.319 --> 00:05:15.162
-The whole visit might take under a minute.
+00:08:37.860 --> 00:08:43.121
+Short, clean jobs aren't merely polite—they
+accelerate you too.
 
-00:05:15.512 --> 00:05:16.882
-What should come back?
+00:08:43.121 --> 00:08:48.883
+Quick bursts let the Slurm scheduler
+interleave dozens of experiments
 
-00:05:16.882 --> 00:05:18.751
-For this example, two numbers.
+00:08:48.883 --> 00:08:54.060
+per hour, leaving every GPU clean and fast
+for your teammates.
 
-00:05:18.751 --> 00:05:22.738
-Elapsed time, and how far the answer strayed
-from the reference.
+00:08:57.610 --> 00:09:02.803
+Step back, and the entire Empty Terminal
+Paradox reduces to one clean
 
-00:05:22.738 --> 00:05:26.288
-Print them as JSON and the laptop can read
-them directly.
+00:09:02.803 --> 00:09:10.330
+law of engineering: progress equals
+hypotheses tested per hour, multiplied by
+verification fidelity.
 
-00:05:26.638 --> 00:05:28.716
-Now SSH acts like a function call.
+00:09:10.880 --> 00:09:13.772
+Notice it is a product, not a sum.
 
-00:05:28.716 --> 00:05:30.917
-The laptop remembers which tile won.
+00:09:13.772 --> 00:09:17.854
+Manual typing in an interactive terminal
+starves
 
-00:05:30.917 --> 00:05:33.240
-The next call can run on a fresh node.
+00:09:17.854 --> 00:09:21.766
+the first term—your hypotheses per hour
+crawl.
 
-00:05:33.240 --> 00:05:36.358
-But who decides whether that error is small
-enough?
+00:09:21.766 --> 00:09:25.167
+Letting an AI agent run loose without an
 
-00:05:37.008 --> 00:05:39.563
-Suppose you tell a language model, “Make
-this
+00:09:25.167 --> 00:09:30.100
+inviolable oracle drives the second term
+straight to zero.
 
-00:05:39.563 --> 00:05:43.198
-a hundred times faster.” It tries rounding
-intermediate results.
+00:09:30.550 --> 00:09:36.655
+Push both terms high, and your role becomes
+the most rewarding part of engineering: you
+bring
 
-00:05:43.198 --> 00:05:44.731
-The time drops beautifully.
+00:09:36.655 --> 00:09:45.190
+the architecture, the intuition, and the
+scientific taste—while your automated
+harness converts raw curiosity into verified
+speed.
 
-00:05:44.731 --> 00:05:47.400
-There’s just one small problem with the
-answer.
+00:09:45.640 --> 00:09:47.595
+Stop hand-tuning in the dark.
 
-00:05:47.750 --> 00:05:50.307
-Imagine a grid cell whose correct value is
-one.
+00:09:47.595 --> 00:09:51.841
+Build the oracle, clear the stopwatch, lock
+the git ratchet—and
 
-00:05:50.307 --> 00:05:52.484
-Your new solver says one point zero one.
+00:09:51.841 --> 00:09:56.020
+let the loop run hundreds of safe
+experiments while you steer.
 
-00:05:52.484 --> 00:05:55.694
-Would you even see the difference in a
-picture of the grid?
+00:09:56.620 --> 00:09:59.213
+Yet a much harder question now arrives.
 
-00:05:56.044 --> 00:05:56.989
-The judge would.
+00:09:59.213 --> 00:10:03.468
+When your agent writes ten thousand lines of
+GPU code overnight,
 
-00:05:56.989 --> 00:05:59.764
-At one, the allowed error is eleven
-millionths.
+00:10:03.468 --> 00:10:07.457
+how do you actually trust code that no human
+can fully read?
 
-00:05:59.764 --> 00:06:01.830
-Our shortcut missed by a hundredth.
-
-00:06:01.830 --> 00:06:06.436
-So we need an independent calculation whose
-answer the optimizer has to match.
-
-00:06:06.786 --> 00:06:07.900
-That’s the oracle.
-
-00:06:07.900 --> 00:06:10.375
-Compute a reference in double precision.
-
-00:06:10.375 --> 00:06:15.077
-Apply the tolerances from spec.py to every
-grid cell and every energy value.
-
-00:06:15.077 --> 00:06:17.490
-Only a passing candidate gets a timing.
-
-00:06:17.840 --> 00:06:19.685
-Which inputs should we check?
-
-00:06:19.685 --> 00:06:24.839
-Stretch diffusion to 160 steps on a grid two
-thousand and forty-eight cells wide.
-
-00:06:24.839 --> 00:06:27.702
-Test attention with over ten thousand
-points.
-
-00:06:27.702 --> 00:06:30.056
-Concentrate deposits at six hotspots.
-
-00:06:30.406 --> 00:06:31.449
-Try N equal to D.
-
-00:06:31.449 --> 00:06:34.150
-Matching shapes can expose that storage bug.
-
-00:06:34.150 --> 00:06:36.728
-Once the oracle locks in truth, how do you
-
-00:06:36.728 --> 00:06:40.534
-make the search itself climb cleanly instead
-of chasing noise?
-
-00:06:41.184 --> 00:06:42.133
-Here’s a trick.
-
-00:06:42.133 --> 00:06:47.635
-Take the solver that just passed our oracle,
-run it twice, and keep the faster version.
-
-00:06:47.635 --> 00:06:49.722
-How much better did the code get?
-
-00:06:49.722 --> 00:06:50.544
-Exactly zero.
-
-00:06:50.894 --> 00:06:53.121
-Now imagine doing that all afternoon.
-
-00:06:53.121 --> 00:06:54.747
-A cold cache slows one run.
-
-00:06:54.747 --> 00:06:56.372
-Another waits in the queue.
-
-00:06:56.372 --> 00:06:58.299
-Start the clock after that wait.
-
-00:06:58.299 --> 00:07:01.670
-Otherwise your agent might optimize for a
-shorter queue.
-
-00:07:02.020 --> 00:07:04.606
-And look at these two V100s on cn01.
-
-00:07:04.606 --> 00:07:06.833
-One gets sixteen lanes of PCIe.
-
-00:07:06.833 --> 00:07:08.269
-The other gets four.
-
-00:07:08.269 --> 00:07:12.220
-Send the same grid to each, and watch when
-they finish.
-
-00:07:12.570 --> 00:07:13.900
-So check the link first.
-
-00:07:13.900 --> 00:07:18.057
-Warm up both versions, time them repeatedly,
-then line up the measurements.
-
-00:07:18.057 --> 00:07:21.882
-See how little the middle dot moves when I
-drag the slowest one away?
-
-00:07:22.232 --> 00:07:24.028
-That middle dot is the median.
-
-00:07:24.028 --> 00:07:25.705
-Compare the two yellow dots.
-
-00:07:25.705 --> 00:07:29.297
-If the difference gets lost in the scatter,
-revert the edit.
-
-00:07:29.297 --> 00:07:33.728
-If a speedup survives repeated comparisons
-and passes the oracle, keep it.
-
-00:07:34.078 --> 00:07:36.591
-A faster wrong answer snaps right back.
-
-00:07:36.591 --> 00:07:38.975
-Record each decision in decision.tsv.
-
-00:07:38.975 --> 00:07:43.227
-Now the next experiment starts from the last
-verified improvement.
-
-00:07:43.227 --> 00:07:46.126
-You can even hand that file to another
-model.
-
-00:07:46.776 --> 00:07:51.560
-Follow PR #2 through five models and 1.88
-billion tokens.
-
-00:07:51.560 --> 00:07:56.092
-The PyTorch reference takes 561
-milliseconds, roughly.
-
-00:07:56.092 --> 00:07:58.274
-Diffusion alone takes 403.
-
-00:07:58.274 --> 00:08:00.120
-Where would you start?
-
-00:08:00.470 --> 00:08:04.504
-Muse Ember keeps a tile on the chip through
-four diffusion steps.
-
-00:08:04.504 --> 00:08:07.669
-An early attention kernel has a shared
-memory race.
-
-00:08:07.669 --> 00:08:09.344
-Add a barrier, check again.
-
-00:08:09.344 --> 00:08:10.958
-Under ninety milliseconds.
-
-00:08:11.308 --> 00:08:13.967
-Astra notices something the tile can’t fix.
-
-00:08:13.967 --> 00:08:17.368
-Why wait for the grid while attention could
-be running?
-
-00:08:17.368 --> 00:08:22.006
-Overlap those operations, pin the buffers,
-and move softmax into registers.
-
-00:08:22.006 --> 00:08:23.428
-Forty-two milliseconds.
-
-00:08:23.778 --> 00:08:27.626
-Then comes the instruction, “Mega swarming.”
-Ten DeepSeek agents
-
-00:08:27.626 --> 00:08:31.654
-explore different ways to split numbers into
-half precision pieces.
-
-00:08:31.654 --> 00:08:33.398
-Tensor Cores handle the tail.
-
-00:08:33.398 --> 00:08:35.562
-Double precision protects the peaks.
-
-00:08:35.912 --> 00:08:40.316
-The next prompt is just two Chinese
-characters meaning “continue”.
-
-00:08:40.316 --> 00:08:45.388
-Orchestrator V2 takes eight steps per tile
-in FP32 and replays a CUDA Graph.
-
-00:08:45.388 --> 00:08:46.856
-Eighteen milliseconds.
-
-00:08:47.206 --> 00:08:50.257
-Neon rearranges memory for FlashAttention,
-shrinks
-
-00:08:50.257 --> 00:08:53.125
-the upload, and bounds the approximation
-error.
-
-00:08:53.125 --> 00:08:54.650
-Fourteen point six eight.
-
-00:08:54.650 --> 00:08:57.091
-A fresh model can escape a local optimum
-
-00:08:57.091 --> 00:09:00.142
-by questioning what the last one took for
-granted.
-
-00:09:00.792 --> 00:09:02.527
-That staircase hides something.
-
-00:09:02.527 --> 00:09:05.045
-Thirty-two human prompts produced nearly
-nine
-
-00:09:05.045 --> 00:09:07.898
-thousand commands and nine hundred sixty-two
-edits.
-
-00:09:07.898 --> 00:09:11.088
-Where did all that work go between those
-five tidy steps?
-
-00:09:11.438 --> 00:09:13.372
-Look at another search, PR #18.
-
-00:09:13.372 --> 00:09:17.116
-A hundred and twenty-seven lanes explored
-ideas in parallel.
-
-00:09:17.116 --> 00:09:19.176
-Fifteen more tried to break them.
-
-00:09:19.176 --> 00:09:22.670
-Picture each branch as a question about the
-same solver.
-
-00:09:23.020 --> 00:09:27.394
-Back in PR #2, here are three particularly
-tempting branches.
-
-00:09:27.394 --> 00:09:28.542
-Watch the clock.
-
-00:09:28.542 --> 00:09:30.478
-Under sixteen milliseconds.
-
-00:09:30.478 --> 00:09:31.554
-Almost fifteen.
-
-00:09:31.554 --> 00:09:34.924
-And finally, for the first time, under
-fifteen.
-
-00:09:35.274 --> 00:09:37.971
-That last one even passed the energy check.
-
-00:09:37.971 --> 00:09:40.104
-But a deposit shifted on the grid.
-
-00:09:40.104 --> 00:09:43.114
-One cell missed tolerance by sixty-four
-percent.
-
-00:09:43.114 --> 00:09:44.369
-Check the other two.
-
-00:09:44.369 --> 00:09:45.498
-Both fail as well.
-
-00:09:45.848 --> 00:09:48.432
-What about overlapping even more work?
-
-00:09:48.432 --> 00:09:49.792
-Correct, but slower.
-
-00:09:49.792 --> 00:09:51.968
-Synchronization ate the savings.
-
-00:09:51.968 --> 00:09:56.388
-Bypassing the processor cache also cost
-about half a millisecond.
-
-00:09:56.388 --> 00:09:58.088
-Both branches get pruned.
-
-00:09:58.438 --> 00:10:01.080
-Now trace the path that actually survived.
-
-00:10:01.080 --> 00:10:04.665
-A new attention layout here, a smaller grid
-upload there.
-
-00:10:04.665 --> 00:10:07.118
-The next agent can combine those ideas.
-
-00:10:07.118 --> 00:10:09.382
-How many cluster jobs did that take?
-
-00:10:10.032 --> 00:10:12.140
-Plot all 28 passing submissions.
-
-00:10:12.140 --> 00:10:14.117
-Farther right means more jobs.
-
-00:10:14.117 --> 00:10:15.961
-Lower means a faster solver.
-
-00:10:15.961 --> 00:10:20.112
-How far to the right would you expect the
-fastest entry to sit?
-
-00:10:20.462 --> 00:10:25.922
-The fastest solver ran 1,484 jobs and used
-609 GPU-minutes.
-
-00:10:25.922 --> 00:10:32.678
-The runner-up ran fewer than half as many
-jobs, yet used 967 GPU-minutes.
-
-00:10:33.028 --> 00:10:34.108
-Look farther left.
-
-00:10:34.108 --> 00:10:38.668
-One entry compiled a hundred and four
-variants across just thirty-four jobs.
-
-00:10:38.668 --> 00:10:43.828
-Another tested locally and needed less than
-a minute of cluster time across four jobs.
-
-00:10:44.178 --> 00:10:47.405
-There’s something else missing from that
-horizontal axis.
-
-00:10:47.405 --> 00:10:49.217
-These pull requests were public.
-
-00:10:49.217 --> 00:10:51.935
-On December twenty-first, a solver showed
-how to
-
-00:10:51.935 --> 00:10:54.426
-cut the grid into slanted bands across time.
-
-00:10:54.776 --> 00:10:59.630
-The next afternoon, split precision Tensor
-Cores and eight-step tiles were on display.
-
-00:10:59.630 --> 00:11:03.920
-That evening, a solver packed each uploaded
-cell into just twenty-four bits.
-
-00:11:03.920 --> 00:11:06.008
-Everyone could inspect those choices.
-
-00:11:06.358 --> 00:11:08.589
-PR #10 led on December 24.
-
-00:11:08.589 --> 00:11:12.449
-By cutoff, PR #18 reached 10.78
-milliseconds.
-
-00:11:12.449 --> 00:11:17.854
-Each public experiment gives everyone a new
-hypothesis to test.
-
-00:11:18.504 --> 00:11:21.726
-Now put yourself at the back of this queue.
-
-00:11:21.726 --> 00:11:24.273
-Four V100s served the whole class.
-
-00:11:24.273 --> 00:11:27.720
-With 3,660 jobs, how soon will you get a
-turn?
-
-00:11:28.070 --> 00:11:29.533
-First, watch this slot.
-
-00:11:29.533 --> 00:11:33.287
-A benchmark finishes, but its interactive
-shell stays open.
-
-00:11:33.287 --> 00:11:34.687
-The queue still waits.
-
-00:11:34.687 --> 00:11:39.014
-Submit a short batch job that exits as soon
-as the measurement ends.
-
-00:11:39.364 --> 00:11:43.409
-In both searches, around nine jobs out of
-ten finished in under a minute.
-
-00:11:43.409 --> 00:11:47.620
-Every time a job exits, the scheduler gets
-another chance to let someone in.
-
-00:11:47.970 --> 00:11:50.383
-Second, catch cheap mistakes locally.
-
-00:11:50.383 --> 00:11:51.492
-Check the syntax.
-
-00:11:51.492 --> 00:11:52.992
-Match the input shapes.
-
-00:11:52.992 --> 00:11:54.036
-Run a tiny case.
-
-00:11:54.036 --> 00:11:59.058
-A missing bracket ought to cost you a
-keystroke, and your classmates nothing.
-
-00:11:59.408 --> 00:12:03.697
-Third, suppose two agents rebuild the same
-library at once.
-
-00:12:03.697 --> 00:12:05.370
-Give the writer a lock.
-
-00:12:05.370 --> 00:12:09.005
-PR #2 used flock in fifty-six of ninety-five
-jobs.
-
-00:12:09.005 --> 00:12:11.840
-Set a hard time limit on each job, too.
-
-00:12:12.190 --> 00:12:14.056
-Fourth, remember those two links?
-
-00:12:14.056 --> 00:12:16.261
-Measure the bandwidth you actually got.
-
-00:12:16.261 --> 00:12:17.392
-Tag the run with it.
-
-00:12:17.392 --> 00:12:22.198
-Resubmitting until you land on the wider
-link puts everyone through that queue again.
-
-00:12:22.848 --> 00:12:26.024
-Think back to our trick of running identical
-code twice.
-
-00:12:26.024 --> 00:12:28.860
-Suppose we could do that a thousand times an
-hour.
-
-00:12:28.860 --> 00:12:31.128
-How many new ideas would we have tested?
-
-00:12:31.478 --> 00:12:32.770
-Change the experiment.
-
-00:12:32.770 --> 00:12:37.410
-Give one agent the grid layout, another the
-arithmetic, and a third the upload.
-
-00:12:37.410 --> 00:12:40.934
-Now the same hour can tell you three quite
-different things.
-
-00:12:41.284 --> 00:12:43.737
-But let a single wrong cell slip past the
-
-00:12:43.737 --> 00:12:47.208
-checker, and every branch built on that
-result is suspect.
-
-00:12:47.208 --> 00:12:50.140
-That’s why the oracle belongs inside every
-cycle.
-
-00:12:50.490 --> 00:12:52.677
-Here’s a rule of thumb for discovery.
-
-00:12:52.677 --> 00:12:55.691
-Multiply verified cycles per hour by the
-strictness
-
-00:12:55.691 --> 00:12:58.764
-of your oracle and the diversity of your
-hypotheses.
-
-00:12:58.764 --> 00:13:01.482
-Imagine turning any one of those down to
-zero.
-
-00:13:01.832 --> 00:13:04.837
-Over one week, the cluster ran thousands of
-jobs.
-
-00:13:04.837 --> 00:13:07.351
-A human could type “continue,” walk away,
-
-00:13:07.351 --> 00:13:10.355
-and return to find a different algorithm
-waiting.
-
-00:13:10.355 --> 00:13:13.544
-Who chose the question that algorithm had to
-answer?
-
-00:13:13.894 --> 00:13:15.918
-Next comes the hardest question of all.
-
-00:13:15.918 --> 00:13:19.343
-When one prompt inside a tight harness beats
-years of hand-tuning,
-
-00:13:19.343 --> 00:13:22.561
-what happens when those agents try to break
-each other’s code?
-
-00:13:22.561 --> 00:13:24.118
-And what’s left for the human?
+00:10:07.457 --> 00:10:08.920
+That is Episode Three.

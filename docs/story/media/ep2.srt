@@ -1,231 +1,227 @@
 1
-00:00:00,000 --> 00:00:08,352
+00:00:00,000 --> 00:00:08,040
 Of 34 signups, 33 accounts shared four Tesla
 V100s. They ran 3,660 Slurm jobs.
 
 2
-00:00:08,702 --> 00:00:11,843
+00:00:08,490 --> 00:00:13,693
 Picture the winner’s .bash_history on the
 login node.
 
 3
-00:00:11,843 --> 00:00:14,510
+00:00:13,693 --> 00:00:18,110
 How many profiling commands would you
 expect?
 
 4
-00:00:14,860 --> 00:00:19,838
-At 10.78 milliseconds, wylited led the
+00:00:18,660 --> 00:00:23,621
+At 10.78 milliseconds, first place led the
 field.
 
 5
-00:00:19,838 --> 00:00:21,940
+00:00:23,621 --> 00:00:25,545
 6,481 SSH sessions.
 
 6
-00:00:21,940 --> 00:00:23,820
+00:00:25,545 --> 00:00:27,266
 Lines of history?
 
 7
-00:00:23,820 --> 00:00:24,484
-Three.
+00:00:27,266 --> 00:00:28,380
+Just three.
 
 8
-00:00:24,834 --> 00:00:29,860
-Second place, Benson-mk, opened 1,460
-sessions.
+00:00:28,930 --> 00:00:38,112
+Second place opened 1,460 sessions — zero
+lines of history.
 
 9
-00:00:29,860 --> 00:00:31,036
-Zero lines.
+00:00:38,112 --> 00:00:39,980
+Third place?
 
 10
-00:00:31,036 --> 00:00:33,282
-Third place, Tyrcnex?
+00:00:39,980 --> 00:00:42,470
+Just five lines.
 
 11
-00:00:33,282 --> 00:00:34,458
-Five lines.
-
-12
-00:00:34,808 --> 00:00:37,421
+00:00:42,970 --> 00:00:45,352
 Try sending a command directly over SSH.
 
-13
-00:00:37,421 --> 00:00:40,688
+12
+00:00:45,352 --> 00:00:48,330
 Bash runs it without opening an interactive
 shell.
 
-14
-00:00:41,038 --> 00:00:45,420
+13
+00:00:48,730 --> 00:00:56,073
 An AI agent on your laptop could run
 thousands of experiments that way.
 
-15
-00:00:45,420 --> 00:00:47,518
+14
+00:00:56,073 --> 00:00:59,590
 The history file could stay empty.
 
-16
-00:00:48,168 --> 00:00:50,228
+15
+00:01:00,440 --> 00:01:03,855
 Plot all 28 passing entries.
 
-17
-00:00:50,228 --> 00:00:51,993
+16
+00:01:03,855 --> 00:01:06,782
 More history goes right.
 
-18
-00:00:51,993 --> 00:00:54,936
+17
+00:01:06,782 --> 00:01:11,660
 Each big step down cuts runtime tenfold.
 
-19
-00:00:55,286 --> 00:00:57,993
+18
+00:01:12,060 --> 00:01:16,540
 Two NumPy entries take about 53 seconds.
 
-20
-00:00:57,993 --> 00:01:02,054
+19
+00:01:16,540 --> 00:01:23,260
 Nine of ten PyTorch entries form a shelf
 near half a second.
 
-21
-00:01:02,404 --> 00:01:05,845
+20
+00:01:23,710 --> 00:01:29,285
 Fourteen CUDA entries finish in under 100
 milliseconds.
 
-22
-00:01:05,845 --> 00:01:08,035
+21
+00:01:29,285 --> 00:01:32,833
 Drop from that shelf to the winner.
 
-23
-00:01:08,035 --> 00:01:09,724
+22
+00:01:32,833 --> 00:01:35,570
 That’s a fiftyfold speedup.
 
-24
-00:01:10,074 --> 00:01:13,860
+23
+00:01:36,070 --> 00:01:43,578
 Six of the fastest seven logged eight lines
 or fewer.
 
-25
-00:01:13,860 --> 00:01:16,074
+24
+00:01:43,578 --> 00:01:47,970
 Why does fourth place have 186?
 
-26
-00:01:16,724 --> 00:01:18,777
+25
+00:01:48,820 --> 00:01:51,135
 Imagine giving an agent a stopwatch.
 
-27
-00:01:18,777 --> 00:01:22,028
+26
+00:01:51,135 --> 00:01:54,800
 How do you stop it winning by returning the
 wrong answer?
 
-28
-00:01:22,378 --> 00:01:23,912
+27
+00:01:55,300 --> 00:01:56,966
 Use the spec as a referee.
 
-29
-00:01:23,912 --> 00:01:27,099
-Compare each result with a double precision
+28
+00:01:56,966 --> 00:02:00,425
+Compare each result with a double-precision
 reference.
 
-30
-00:01:27,099 --> 00:01:30,226
+29
+00:02:00,425 --> 00:02:03,820
 Miss the tolerance, and the patch goes
 straight back.
 
-31
-00:01:30,576 --> 00:01:32,055
+30
+00:02:04,220 --> 00:02:06,710
 Now time the survivors.
 
-32
-00:01:32,055 --> 00:01:34,562
+31
+00:02:06,710 --> 00:02:10,932
 Undo slower edits and keep faster ones.
 
-33
-00:01:34,562 --> 00:01:37,584
+32
+00:02:10,932 --> 00:02:16,020
 Each guess starts from the best version so
 far.
 
-34
-00:01:37,934 --> 00:01:40,930
+33
+00:02:16,470 --> 00:02:20,934
 That loop is a hillclimbing harness.
 
-35
-00:01:40,930 --> 00:01:45,758
-For wylited, 89% of 1,484 jobs finished in
-under a minute.
+34
+00:02:20,934 --> 00:02:28,870
+For the top entry, 89% of 1,484 jobs
+finished in under a minute.
 
-36
-00:01:46,408 --> 00:01:50,762
+35
+00:02:29,670 --> 00:02:34,176
 Our demonstration run mixed interactive
 setup with remote commands.
 
-37
-00:01:50,762 --> 00:01:53,752
+36
+00:02:34,176 --> 00:02:37,270
 Just 32 human prompts set five models to
 work.
 
-38
-00:01:54,102 --> 00:02:01,422
+37
+00:02:37,720 --> 00:02:48,880
 Behind those prompts were nearly 9,000
 commands, 962 edits and 1.88 billion tokens.
 
-39
-00:02:01,772 --> 00:02:03,236
+38
+00:02:49,330 --> 00:02:50,793
 Let the guesses branch.
 
-40
-00:02:03,236 --> 00:02:05,974
+39
+00:02:50,793 --> 00:02:53,528
 Can we split the precision on Tensor Cores?
 
-41
-00:02:05,974 --> 00:02:08,712
+40
+00:02:53,528 --> 00:02:56,264
 Reuse a whole cone of earlier calculations?
 
-42
-00:02:08,712 --> 00:02:10,940
+41
+00:02:56,264 --> 00:02:58,490
 Pack each transfer into fewer bits?
 
-43
-00:02:11,290 --> 00:02:13,318
+42
+00:02:58,940 --> 00:03:02,221
 Most paths lead nowhere.
 
-44
-00:02:13,318 --> 00:02:17,627
+43
+00:03:02,221 --> 00:03:09,192
 Merge the ideas that work together, and test
 again.
 
-45
-00:02:17,627 --> 00:02:21,514
+44
+00:03:09,192 --> 00:03:15,480
 Our run went from 560.7 milliseconds to
 14.68.
 
-46
-00:02:22,164 --> 00:02:24,863
+45
+00:03:16,280 --> 00:03:19,389
 Forget memorizing CUDA syntax for a moment.
 
-47
-00:02:24,863 --> 00:02:27,876
+46
+00:03:19,389 --> 00:03:22,860
 How many ideas can you test reliably in an
 hour?
 
-48
-00:02:28,226 --> 00:02:29,619
+47
+00:03:23,360 --> 00:03:24,723
 That’s your feedback rate.
 
-49
-00:02:29,619 --> 00:02:33,746
+48
+00:03:24,723 --> 00:03:28,760
 Even a failed experiment earns its keep if
 the next guess can use the answer.
 
-50
-00:02:34,096 --> 00:02:36,695
+49
+00:03:29,260 --> 00:03:32,785
 And that brings us to the hardest question
 of all.
 
-51
-00:02:36,695 --> 00:02:38,773
+50
+00:03:32,785 --> 00:03:35,605
 If one prompt plus a tight harness beats
 
-52
-00:02:38,773 --> 00:02:41,320
+51
+00:03:35,605 --> 00:03:39,060
 years of hand-tuning, what is left for the
 human?

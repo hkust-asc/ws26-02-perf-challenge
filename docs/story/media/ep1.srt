@@ -1,194 +1,194 @@
 1
-00:00:00,000 --> 00:00:04,960
+00:00:00,000 --> 00:00:05,613
 A Tesla V100 can do 112 trillion half-
 precision operations a second.
 
 2
-00:00:04,960 --> 00:00:07,440
+00:00:05,613 --> 00:00:08,420
 So why would you catch it waiting?
 
 3
-00:00:07,790 --> 00:00:11,559
+00:00:08,970 --> 00:00:12,857
 About 70 lines of Python describe
 LegacyFlow.
 
 4
-00:00:11,559 --> 00:00:15,662
+00:00:12,857 --> 00:00:17,090
 Our NumPy baseline takes 44.3 seconds on the
 CPU.
 
 5
-00:00:16,012 --> 00:00:22,996
+00:00:17,490 --> 00:00:24,550
 PyTorch on the GPU takes about 550
 milliseconds. Custom CUDA takes just 10.78.
 
 6
-00:00:23,346 --> 00:00:26,364
+00:00:25,050 --> 00:00:28,528
 Where did that 4,109-fold speedup come from?
 
 7
-00:00:26,364 --> 00:00:32,058
+00:00:28,528 --> 00:00:35,090
 Follow one particle as it weighs neighbors,
 deposits energy, and sets off a ripple.
 
 8
-00:00:32,708 --> 00:00:35,930
+00:00:35,890 --> 00:00:39,486
 Our particle scores every particle,
 including itself.
 
 9
-00:00:35,930 --> 00:00:39,212
+00:00:39,486 --> 00:00:43,150
 Do that for every row, and suddenly you have
 a square.
 
 10
-00:00:39,562 --> 00:00:43,784
+00:00:43,550 --> 00:00:49,916
 Storing scores and attention weights takes
 nearly 1.6 GiB.
 
 11
-00:00:43,784 --> 00:00:48,370
+00:00:49,916 --> 00:00:56,830
 Instead, fold each tile into a running
 average, then forget it.
 
 12
-00:00:48,720 --> 00:00:52,484
+00:00:57,280 --> 00:01:01,242
 The squared length of that average gives our
 particle its energy.
 
 13
-00:00:52,484 --> 00:00:56,016
+00:01:01,242 --> 00:01:04,960
 Here, thousands of particles pour theirs
 into just six cells.
 
 14
-00:00:56,366 --> 00:00:58,519
+00:01:05,360 --> 00:01:09,797
 Each cell consults its four neighbors.
 
 15
-00:00:58,519 --> 00:01:02,654
+00:01:09,797 --> 00:01:18,320
 At the left edge, its missing neighbor lives
 all the way across the grid.
 
 16
-00:01:03,304 --> 00:01:05,300
+00:01:19,120 --> 00:01:20,905
 Those scores are matrix products.
 
 17
-00:01:05,300 --> 00:01:08,082
+00:01:20,905 --> 00:01:23,392
 Here, half-precision Tensor Cores have
 sixteen
 
 18
-00:01:08,082 --> 00:01:10,864
+00:01:23,392 --> 00:01:25,880
 times the peak throughput of double
 precision.
 
 19
-00:01:11,214 --> 00:01:15,834
+00:01:26,280 --> 00:01:31,877
 Near one, consecutive half-precision numbers
 sit about a thousandth apart.
 
 20
-00:01:15,834 --> 00:01:19,518
+00:01:31,877 --> 00:01:36,340
 Near zero, the checker allows roughly a
 millionth of error.
 
 21
-00:01:19,868 --> 00:01:21,951
+00:01:36,840 --> 00:01:39,366
 Zoom in on what rounding threw away.
 
 22
-00:01:21,951 --> 00:01:26,348
+00:01:39,366 --> 00:01:44,700
 The leftover gets its own half-precision
 number, with a fresh set of digits.
 
 23
-00:01:26,698 --> 00:01:29,377
+00:01:45,150 --> 00:01:47,883
 Use both pieces in the fast matrix products.
 
 24
-00:01:29,377 --> 00:01:34,186
+00:01:47,883 --> 00:01:52,790
 Then revisit sharp peaks in double precision
 to bring the error under the line.
 
 25
-00:01:34,836 --> 00:01:38,777
+00:01:53,590 --> 00:01:58,572
 Picture the grid traveling to memory and
-back, 48 times.
+back, 160 times.
 
 26
-00:01:38,777 --> 00:01:43,140
+00:01:58,572 --> 00:02:03,990
 Even at 900 gigabytes a second, arithmetic
 can end up waiting.
 
 27
-00:01:43,490 --> 00:01:45,843
+00:02:04,440 --> 00:02:07,218
 Trace one cell’s dependencies backward.
 
 28
-00:01:45,843 --> 00:01:49,826
+00:02:07,218 --> 00:02:11,920
 Each step adds just one layer of neighbors,
 drawing a little cone.
 
 29
-00:01:50,176 --> 00:01:52,979
+00:02:12,320 --> 00:02:16,708
 Load that footprint into fast on-chip
 memory.
 
 30
-00:01:52,979 --> 00:01:57,712
+00:02:16,708 --> 00:02:24,120
 Each step spends one outer layer, so several
 steps cost just one write back.
 
 31
-00:01:58,062 --> 00:02:00,423
+00:02:24,570 --> 00:02:26,861
 Even the reaction term has a twist.
 
 32
-00:02:00,423 --> 00:02:03,593
+00:02:26,861 --> 00:02:29,937
 Two imaginary poles limit the Taylor series
 for
 
 33
-00:02:03,593 --> 00:02:06,966
+00:02:29,937 --> 00:02:33,210
 hyperbolic tangent, so try a ratio of
 polynomials.
 
 34
-00:02:07,616 --> 00:02:09,635
+00:02:34,010 --> 00:02:36,143
 The grid has to reach the GPU.
 
 35
-00:02:09,635 --> 00:02:13,808
+00:02:36,143 --> 00:02:40,550
 In a narrower slot, that trip takes almost
 four times as long.
 
 36
-00:02:14,158 --> 00:02:17,618
+00:02:41,000 --> 00:02:46,127
 Upload the grid while the GPU computes
 attention.
 
 37
-00:02:17,618 --> 00:02:22,702
+00:02:46,127 --> 00:02:53,660
 In Diffusion, the upload takes longer, so
 packing 32 bits into 24 helps.
 
 38
-00:02:23,052 --> 00:02:27,554
+00:02:54,060 --> 00:02:58,366
 In Hotspot, the transfer already fits in the
 shadow of the computation.
 
 39
-00:02:27,554 --> 00:02:30,852
+00:02:58,366 --> 00:03:01,520
 Shortening it saves nothing, and packing
 costs time.
 
 40
-00:02:31,202 --> 00:02:33,285
+00:03:02,020 --> 00:03:04,268
 Which wait can you actually shorten?
 
 41
-00:02:33,285 --> 00:02:36,410
+00:03:04,268 --> 00:03:07,640
 And how did students figure all this out in
 five days?
