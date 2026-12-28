@@ -18,3 +18,7 @@ void expand_grid(const unsigned char* buffer, double* output, int count, bool us
 // The GPU rejects magnitudes of eight, including the overflow sentinel.
 constexpr int feature_scale = 1 << 28;
 bool pack_features(const double* input, int* packed, int count, bool cached = false, int remaining = 0);
+
+// Use the original score, normalization and summation order for a small
+// set of repeated feature rows. Return false to run general attention.
+bool ordered_energies(const double* p, const double* m, double* energy, int n, int d);

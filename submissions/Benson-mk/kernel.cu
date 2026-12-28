@@ -1465,11 +1465,9 @@ __global__ void step_double(const double* __restrict__ in, double* __restrict__ 
     out[i] = center + dt * rhs;
 }
 
-void evolve_double(cudaStream_t stream, const double* input, double* output,
-                   double* grid, double* next, int h, int w, int steps, double dt) {
+void evolve_deposited(cudaStream_t stream, double* output, double* grid, double* next,
+                       int h, int w, int steps, double dt) {
     int cells = h * w;
-    check(cudaMemcpyAsync(next, input, cells * sizeof(double), cudaMemcpyHostToDevice, stream));
-    add_field<<<(cells+threads-1)/threads, threads, 0, stream>>>(grid, next, cells);
     bool bounded = steps >= 32 && steps <= 512 && dt > 0. && dt <= .25 && steps * dt <= 12.;
     constexpr int batch = 4;
     constexpr int width = 64 - 2*batch, height = 32 - 2*batch;
@@ -1487,6 +1485,14 @@ void evolve_double(cudaStream_t stream, const double* input, double* output,
         std::swap(grid, next);
     }
     check(cudaMemcpyAsync(output, grid, cells * sizeof(double), cudaMemcpyDeviceToHost, stream));
+}
+
+void evolve_double(cudaStream_t stream, const double* input, double* output,
+                   double* grid, double* next, int h, int w, int steps, double dt) {
+    int cells = h * w;
+    check(cudaMemcpyAsync(next, input, cells * sizeof(double), cudaMemcpyHostToDevice, stream));
+    add_field<<<(cells+threads-1)/threads, threads, 0, stream>>>(grid, next, cells);
+    evolve_deposited(stream, output, grid, next, h, w, steps, dt);
 }
 
 // The last vector may write up to three unused cells. Horizontal reads
@@ -2545,6 +2551,20 @@ Failure run(Workspace& ws, const double* host_p, const double* host_m, const dou
     bool use24 = compact && cells >= (1 << 17);
 
     DepositBudget budget = deposit_budget(host_coords, host_grid, particles, h, w, compact, diffuse);
+    // Coordinates have been validated. For an ordinary FP64 field
+    // or a full retry, deposit in particle order and upload the grid once.
+    if (!compact && ordered_energies(host_p, host_m, host_energy, particles, d)) {
+        std::memcpy(out, host_grid, cells * sizeof(double));
+        for (int i = 0; i < particles; ++i)
+            out[host_coords[2*i] * w + host_coords[2*i+1]] += host_energy[i];
+        if (diffuse) {
+            ws.reserve(2*cells, 0);
+            check(cudaMemcpyAsync(ws.data, out, cells * sizeof(double), cudaMemcpyHostToDevice, ws.compute));
+            evolve_deposited(ws.compute, out, ws.data, ws.data + cells, h, w, steps, dt);
+            check(cudaStreamSynchronize(ws.compute));
+        }
+        return Failure::none;
+    }
     double metric_norm2 = 0;
     #pragma omp simd reduction(+:metric_norm2)
     for (size_t i = 0; i < metric; ++i) metric_norm2 += host_m[i] * host_m[i];

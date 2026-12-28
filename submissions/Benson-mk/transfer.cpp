@@ -196,3 +196,79 @@ bool pack_features(const double* input, int* packed, int count, bool cached, int
     }
     return true;
 }
+
+// The scalar reference rounds each multiplication before accumulating it.
+// Shared keys reuse their score, never their multiplicity in a reduction.
+#if defined(__GNUC__) && !defined(__clang__)
+__attribute__((optimize("fp-contract=off")))
+#endif
+bool ordered_energies(const double* p, const double* m, double* energy, int n, int d) {
+#if defined(__clang__)
+    #pragma clang fp contract(off)
+#endif
+    constexpr int max_rows = 4;
+    constexpr int max_particles = 4096;
+    constexpr int max_features = 128;
+    if (n < 64 || n > max_particles || d < 1 || d > max_features || n*d > 262144)
+        return false;
+
+    const double* rows[max_rows];
+    unsigned char labels[max_particles];
+    int count = 0;
+    for (int j = 0; j < n; ++j) {
+        const double* row = p + j*d;
+        int k = 0;
+        while (k < count && std::memcmp(rows[k], row, d*sizeof(double)) != 0) ++k;
+        if (k == count) {
+            if (count == max_rows) return false;
+            rows[count++] = row;
+        }
+        labels[j] = k;
+    }
+
+    // Advance up to four independent scalar scores in lockstep.
+    // Inactive key columns are zero and stay out of the normalization.
+    double columns[max_features][max_rows] = {};
+    for (int b = 0; b < d; ++b)
+        for (int k = 0; k < count; ++k) columns[b][k] = rows[k][b];
+    double scale = std::sqrt(double(d));
+    double result[max_rows];
+    for (int i = 0; i < count; ++i) {
+        double weights[max_rows] = {};
+        for (int a = 0; a < d; ++a) {
+            for (int b = 0; b < d; ++b) {
+                double coefficient = m[a*d+b];
+                if (coefficient == 0.) continue;
+                double term = rows[i][a] * coefficient;
+                #pragma omp simd
+                for (int j = 0; j < max_rows; ++j) weights[j] += term * columns[b][j];
+            }
+        }
+        for (int j = 0; j < count; ++j) weights[j] /= scale;
+        double largest = *std::max_element(weights, weights + count);
+        for (int j = 0; j < count; ++j) weights[j] = std::exp(weights[j] - largest);
+        double total = 0.;
+        for (int j = 0; j < n; ++j) total += weights[labels[j]];
+
+        double terms[max_rows][max_features];
+        for (int k = 0; k < count; ++k) {
+            double weight = weights[k] / total;
+            #pragma omp simd
+            for (int b = 0; b < d; ++b) terms[k][b] = weight * rows[k][b];
+        }
+        // Only independent columns run in parallel. Keep every occurrence
+        // of a key, including those between two cancelling contributions.
+        double pooled[max_features] = {};
+        for (int j = 0; j < n; ++j) {
+            const double* term = terms[labels[j]];
+            #pragma omp simd
+            for (int b = 0; b < d; ++b) pooled[b] += term[b];
+        }
+        double norm = 0.;
+        for (int b = 0; b < d; ++b) norm += pooled[b] * pooled[b];
+        if (!std::isfinite(norm)) return false;
+        result[i] = norm;
+    }
+    for (int i = 0; i < n; ++i) energy[i] = result[labels[i]];
+    return true;
+}

@@ -1,17 +1,17 @@
 # Benson-mk — LegacyFlow
 
-**Post-deadline v25 checkpoint.** The full solver passed 6,768
+**Post-deadline v26 checkpoint.** The full solver passed 10,647
 checked V100 calls. On a repeated-query recovery input with N=1,024,
-D=128 and 15,360 nonzero coefficients, v25 took 6.7003 ms versus
-34.6275 ms for v24. Fresh synthetic Broad measured 11.7494 ms versus
-11.7883 ms. The official **11.700083 ms** belongs to `c356a3f`.
-[Measurements, accuracy and trade-offs](REVIEW.md#v25-repeated-fp64-queries)
+D=128 and 15,360 nonzero coefficients, v26 took 0.2800 ms versus
+7.0756 ms for v25. Fresh synthetic Broad measured 11.8344 ms versus
+11.7975 ms. The official **11.700083 ms** belongs to `c356a3f`.
+[Measurements, accuracy and trade-offs](REVIEW.md#v26-ordered-fp64-attention-for-repeated-rows)
 
 The correction window ended at 00:00 HKT on 29 December 2026.
 This research update follows that cutoff. Organizer acceptance and
 regrading are unconfirmed.
 The public evaluator passed all four cases on a 150 W V100 PCIe ×16.
-The public benchmark medians were **0.77 ms** over 3 trials and **0.68 ms** over 5 trials.
+The public benchmark medians were **0.71 ms** over 3 trials and **0.72 ms** over 5 trials.
 [Original pooling correction](REVIEW.md#fp64-pooling-correction) ·
 [Checkpoint history and trade-offs](REVIEW.md)
 
@@ -45,6 +45,9 @@ Python entry point uses `ctypes` and returns two FP64 NumPy arrays.
   On repeated queries the GPU compares every input bit with one
   representative in the same tile before copying a completed pooled
   result. Every particle still contributes to its own grid coordinate.
+  For up to four distinct complete feature rows on supported full-precision
+  inputs, the CPU computes a table of ordered scores. It retains all keys
+  in their original order for normalization and pooling.
 - **Diffusion** uses eight-step FP32 sweeps on eligible fields. After
   an initial sequence of ordinary updates, smooth bands can use an
   eight-stage approximation to 16 updates. With many writes concentrated

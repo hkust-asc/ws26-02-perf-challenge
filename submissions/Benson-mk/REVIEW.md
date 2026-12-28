@@ -4,12 +4,98 @@
 
 The original v20 experiments predated the discovery of the bounded pooling failures. The v22 integration retains v21's compensated summation and adds the protections for large streamed workloads. The research commit IDs below identify the archived builds. Each published checkpoint uses the same seven build inputs as its corresponding archive.
 
+On an additional ordinary synthetic Broad warmup with 10,240 particles and 128 features, v21 reached **100.452%** of grid tolerance and v26 used **22.464%**. The first historical comparison stopped at that failure. A scalar-order FP64 calculation and a separate NumPy calculation agreed with the stored target to within 0.000006% of tolerance. This case exceeds the student counterexample bounds. It is separate from the timed v26 validation below.
+
 [v19 experiments](#v19-experiments) ·
 [v18 experiments](#v18-experiments) · [v17 experiments](#v17-experiments) ·
 [v16 experiments](#v16-experiments) ·
 [v15 experiments](#v15-experiments) ·
 [v14 experiments](#v14-experiments) · [v13 measurements](#matched-measurements) ·
 [Public timing variability](#public-timing-variability) · [v12 implementation](#v12-implementation-details)
+
+## v26 ordered FP64 attention for repeated rows
+
+On a repeated-feature solve with 1,024 particles, 128 columns and 15,360 nonzero metric entries, elapsed time fell from **7.0756 to 0.2800 ms** (25.27×) against v25 (`2ad5355`). With 513 entries it fell from **0.7914 to 0.2088 ms** (3.79×). The median time saving on the 49 eligible cases from a separate 96-input set was +75.93%. Fresh synthetic Broad took **11.8344 ms** versus 11.7975 for v25, 0.31% higher. The last submitted pooling correction `c356a3f` received 11.700083 ms in the December 28 official grading.
+
+### Numerical method and cost
+
+When a field uses full precision, including a retry after a failed transfer, the solver can reuse exact feature vectors as both queries and keys. It tests the complete original bytes of up to four distinct rows, including signed zeros. The lookup is global to one call and ends on the fifth distinct row. It covers 64–4,096 particles, 1–128 features and at most 262,144 feature values. The previous GPU paths handle other inputs. Each distinct query needs at most four scalar-ordered scores. The four key columns advance in parallel, with separate rounded multiplies and adds. Zero metric entries make no contribution. The denominator, pooled columns, squared norm and deposits still visit every occurrence in the reference order. Large evolving grids reuse the full-precision device evolution.
+
+This trades a bounded host scan, a fixed-size stack workspace and a copy of the input grid on a hit for fewer GPU calculations. The four-key vector layout pads unused keys and adds 4 KiB to the host stack. Ordinary random features usually reach the fifth row immediately. A field range error can still pay for an initial compact attempt. The host math library, reduction order on other paths and device stencil rounding can affect the final bits. The V100 build's disassembly shows separate multiplication and addition instructions in the ordered routine.
+
+### Verification
+
+- **10,647 checked complete V100 calls passed** across the validation and confirmation runs, including warmups and repeats. The peak error used **65.0644%** of the allowed absolute plus relative tolerance. All timing runs check both the returned field and energies. The counts below exclude the separate simulator and public evaluations.
+- Job 6985 included 193 bounded cancellation cases, 1,383 prior legal cases, 263 extended replays, 82 sparse metric cases, 62 boundaries, 27 paired-term cases, 84 support cases, 12 projection layouts, 80 duplicate-query controls, 72 active-row controls and 862 additional stress calls. The new groups added 96 dictionary cases once and 48 full-field cases in each of two worker modes. The full set included noncontiguous inputs, growth and retained output views.
+- In the 193 bounded cancellation cases, every energy agreed with the frozen reference and 151 complete output pairs had zero numerical error. The peak fraction of tolerance was 2.71e-14. The original dictionary screen had left 21 of these cases on a different path after the field exceeded the compact range. Allowing the table in a complete retry reduced the peak on those inputs.
+- Of 96 new dictionary controls, 66 satisfy the student limits. Job 6960 compared the ordered reduced oracle with the full scalar order on 62 and the original simulator on 19. All 49 eligible energy arrays and 30 grids matched the frozen bits. The separate test of 48 larger fields covered one and four workers, ordinary values, overflows at either end and previous views held across calls.
+- Job 6981 compiled the same seven inputs independently and passed the original D=88 simulator check on the PCIe ×4 V100. On PCIe ×16, both public evaluations passed all four cases, with benchmark medians of 0.71 ms over 3 trials (0.7–0.73 ms) and 0.72 ms over 5 trials (0.71–0.75 ms).
+- Each invocation of the public evaluator rebuilt the library, changing its binary digest. Job 6991 checked the final image on 1,935 calls covering the 96 dictionary, 193 bounded, 1,383 prior legal and 263 extended cases. The library used in the timing processes and the second disassembly matched that rebuild. These repeated calls share earlier inputs.
+
+### Full timing including transfers
+
+Jobs 6988 and 6990 used a 150 W V100 PCIe ×16, four vCPUs and 8 GiB. Memory was bound to node 0 with CPU places 0, 4, 1, 5. Each interpreter warmed three workloads, then measured three totals of three fresh-input calls including transfers, retries and synchronization. Four independent seed groups ran in both launch orders. The table shows medians of process medians and interquartile ranges. Positive savings denote shorter calls. Intervals use 5,000 resamples of entire seed groups and have limited precision with four groups.
+
+The labels `peers27`, `comp21` and `v19` refer to the parent checkpoint, the submitted correction and the prior best submission. Retention 1 holds the warmup results. Retention 2 keeps the latest output of each workload. The unlabelled rows use the ordinary output lifetime.
+
+| Baseline | Synthetic suite | Pairs | Control ms (IQR) | Candidate ms (IQR) | Time saved | Wins | 95% interval, saved time |
+|---|---|---:|---:|---:|---:|---:|---:|
+| peers27 | Broad | 8 | 11.7975 (0.1341) | 11.8344 (0.2391) | -0.31% | 2 | -1.39% to +1.20% |
+| peers27 | Irregular | 8 | 13.4599 (0.2745) | 13.4929 (0.0954) | -0.25% | 3 | -1.92% to +0.32% |
+| peers27 | Primary | 8 | 9.7158 (0.1902) | 9.7604 (0.2154) | -0.46% | 3 | -2.89% to +1.03% |
+| peers27 | Stretch | 8 | 15.6197 (0.2834) | 15.6187 (0.1002) | +0.01% | 5 | -0.45% to +0.78% |
+| peers27 | Varied | 8 | 12.2661 (0.2400) | 12.2661 (0.0899) | -0.00% | 4 | -0.67% to +1.16% |
+| peers27 | Broad (retain 1) | 8 | 11.7467 (0.2555) | 11.8002 (0.3701) | -0.45% | 4 | -1.91% to +2.01% |
+| peers27 | Broad (retain 2) | 8 | 11.7357 (0.2106) | 11.8324 (0.0947) | -0.82% | 3 | -1.55% to +0.03% |
+| comp21 | Broad | 8 | 11.5455 (0.4758) | 11.8484 (0.1360) | -2.62% | 1 | -3.96% to -0.96% |
+| comp21 | Irregular | 8 | 13.1410 (0.1679) | 13.4938 (0.1396) | -2.68% | 0 | -4.19% to -2.42% |
+| comp21 | Primary | 8 | 9.5307 (0.1233) | 9.7726 (0.2022) | -2.54% | 1 | -4.00% to -0.99% |
+| v19 | Broad | 8 | 11.5611 (0.1514) | 11.7885 (0.1176) | -1.97% | 0 | -3.23% to -1.42% |
+| v19 | Irregular | 8 | 13.0893 (0.2165) | 13.4461 (0.1628) | -2.73% | 0 | -4.22% to -2.19% |
+| v19 | Primary | 8 | 9.5604 (0.1432) | 9.8918 (0.1654) | -3.47% | 1 | -4.16% to -1.24% |
+
+| Broad control | Retain | Time saved with control first | Time saved with candidate first |
+|---|---|---:|---:|
+| peers27 | 0 | -0.15% | -0.47% |
+| peers27 | 1 | +1.39% | -1.54% |
+| peers27 | 2 | -1.15% | -0.15% |
+| comp21 | 0 | -2.70% | -2.09% |
+| v19 | 0 | -0.81% | -2.86% |
+
+In the separate same-process alternation, v26 won 18 of 36 Broad rounds. It measured 11.8965 ms (IQR 0.3695) in first position and 11.3126 ms (IQR 0.3321) in second. In fresh processes the Broad median was 2.62% higher than the submitted correction and 1.97% higher than v19. The three ordinary Broad inputs take the compact path, so the dictionary provides no direct speedup there.
+
+### Recovery timing
+
+In job 6988 each of four fresh processes per solver warmed every control, then timed three calls. Launch order alternated. V26 was faster in 157 of 237 controls. The largest percentage regression was on `active29/1-00`, which went from 0.0907 to 0.1091 ms (20.37% more time). D=88 took 0.1118 ms versus 0.4267 ms and D=128 took 0.1608 versus 0.5513. The final four rows are subsets of the 96 TableCost cases.
+
+| Group | Cases | Faster | Median time saved |
+|---|---:|---:|---:|
+| Sensitive | 8 | 8 | +72.50% |
+| Metric | 11 | 6 | +0.03% |
+| Curve | 14 | 9 | +0.22% |
+| Support | 12 | 12 | +82.40% |
+| SeamCost | 24 | 24 | +17.87% |
+| ActiveCost | 72 | 34 | -0.10% |
+| TableCost | 96 | 64 | +4.10% |
+| Eligible, 1 distinct | 11 | 11 | +76.58% |
+| Eligible, 2 distinct | 10 | 10 | +84.80% |
+| Eligible, 3 distinct | 11 | 11 | +75.93% |
+| Eligible, 4 distinct | 17 | 15 | +45.59% |
+
+| Input | Control ms (IQR) | Candidate ms (IQR) | Speedup | Candidate range in ms | Peak tolerance used |
+|---|---:|---:|---:|---:|---:|
+| N=256, D=44, 513 nonzero | 0.2380 (0.0227) | 0.0781 (0.0089) | 3.048× | 0.0733–0.0999 | 0% |
+| N=257, D=44, 1,024 nonzero | 0.2984 (0.0231) | 0.0907 (0.0072) | 3.291× | 0.0878–0.1024 | 1.926e-26% |
+| N=257, D=64, 1,025 nonzero | 0.4194 (0.0393) | 0.1671 (0.0067) | 2.509× | 0.1644–0.1791 | 2.524e-21% |
+| N=511, D=64, 1,536 nonzero | 0.5196 (0.0419) | 0.0801 (0.0040) | 6.490× | 0.0770–0.0843 | 0% |
+| N=512, D=88, 2,049 nonzero | 0.6742 (0.0450) | 0.1318 (0.0056) | 5.116× | 0.1256–0.1405 | 0% |
+| N=513, D=88, 3,072 nonzero | 1.0284 (0.0873) | 0.1610 (0.0087) | 6.389× | 0.1553–0.1709 | 2.019e-20% |
+| N=768, D=97, 4,096 nonzero | 1.7837 (0.1433) | 0.2678 (0.0099) | 6.662× | 0.2611–0.2862 | 1.01e-20% |
+| N=1023, D=97, 5,120 nonzero | 2.6157 (0.2379) | 0.1890 (0.0130) | 13.837× | 0.1798–0.1959 | 0% |
+| N=1024, D=128, 513 nonzero | 0.7914 (0.0606) | 0.2088 (0.0242) | 3.791× | 0.1898–0.2286 | 0% |
+| N=1024, D=128, 1,025 nonzero | 0.9891 (0.0538) | 0.2271 (0.0161) | 4.356× | 0.2175–0.2510 | 2.019e-20% |
+| N=1024, D=128, 8,192 nonzero | 4.1085 (0.4272) | 0.3807 (0.0165) | 10.793× | 0.3702–0.4264 | 1.01e-20% |
+| N=1024, D=128, 15,360 nonzero | 7.0756 (0.6982) | 0.2800 (0.0115) | 25.269× | 0.2701–0.2934 | 0% |
 
 ## v25 repeated FP64 queries
 
