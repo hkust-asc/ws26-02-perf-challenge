@@ -299,6 +299,36 @@ __global__ void check_scale(const double* p, int n, int d, double factor,
         atomicMax(largest_norm2, static_cast<unsigned long long>(__double_as_longlong(norm2)));
 }
 
+// The test only enables comparison. Reuse requires equality of every bit.
+bool repeated_features(const double* p, int n, int d) {
+    if (n < 64 || d > 128) return false;
+    int pairs = 0;
+    for (int k = 0; k < 16; ++k) {
+        size_t row = size_t(2*k+1) * n / 32;
+        const double* a = p + row*d;
+        if (std::memcmp(a, a+d, d*sizeof(double)) == 0 && ++pairs == 2) return true;
+    }
+    return false;
+}
+
+// A flagged row refers to one completed, unflagged row in this same tile.
+// Read its marker once before the lane that owns it restores the denominator.
+__global__ void expand_repeats(double* sums, double* totals, int count, int d) {
+    int row = (blockIdx.x * blockDim.x + threadIdx.x) / warp;
+    if (row >= count) return;
+    int lane = threadIdx.x % warp;
+    int source = -1;
+    if (!lane) {
+        double marker = totals[row];
+        if (marker < 0.) source = int(-marker) - 1;
+    }
+    source = __shfl_sync(0xffffffff, source, 0);
+    if (source < 0) return;
+    for (int j = lane; j < d; j += warp)
+        sums[size_t(row)*d+j] = sums[size_t(source)*d+j];
+    if (!lane) totals[row] = totals[source];
+}
+
 // Check the actual pooled norm before spending time on sensitive rows.
 // The weights have a common scale within each row.
 __global__ void refine_pool(const unsigned long long* largest_norm2, double* weights,
@@ -306,8 +336,22 @@ __global__ void refine_pool(const unsigned long long* largest_norm2, double* wei
                             const double* p, const double* m, int n, int d,
                             double metric_norm2, double factor, DepositBudget budget,
                             const double* key_norms, int base,
-                            const __grid_constant__ SparseMetric plan, const double* transposed) {
+                            const __grid_constant__ SparseMetric plan, const double* transposed, bool compare) {
     if (!*largest_norm2) return;
+    if (compare) {
+        constexpr int span = 32;
+        int row = blockIdx.x;
+        int leader = min(row / span * span + span / 2, int(gridDim.x) - 1);
+        if (row != leader) {
+            int j = threadIdx.x;
+            bool differs = j < d && __double_as_longlong(queries[size_t(row)*d+j]) !=
+                                   __double_as_longlong(queries[size_t(leader)*d+j]);
+            if (!__syncthreads_or(differs)) {
+                if (!j) denominators[row] = -double(leader+1);
+                return;
+            }
+        }
+    }
     double* pooled = sums + size_t(blockIdx.x) * d;
     double norm2 = 0;
     double inverse = 1.0 / denominators[blockIdx.x];
@@ -2840,6 +2884,7 @@ Failure run(Workspace& ws, const double* host_p, const double* host_m, const dou
                 values = padded;
             }
             SparseMetric positions{};
+            bool compare = !tensor && repeated_features(host_p, n, d);
             if (!tensor) positions = metric_positions(host_m, d, ws.metric_tail);
             if (positions.count > SparseMetric::capacity) {
                 int extra_count = positions.count - SparseMetric::capacity;
@@ -2901,7 +2946,11 @@ Failure run(Workspace& ws, const double* host_p, const double* host_m, const dou
                     }
                     refine_pool<<<count, threads, 0, stream>>>(
                         largest_norm2, scores, sums+first, energy+base, p+first, p, m, n, d,
-                        metric_norm2, factor, budget, scores + attention - n, base, positions, transposed);
+                        metric_norm2, factor, budget, scores + attention - n, base, positions, transposed, compare);
+                    if (compare) {
+                        expand_repeats<<<(count + 7) / 8, threads, 0, stream>>>(
+                            sums+first, energy+base, count, d);
+                    }
                 }
             }
         }

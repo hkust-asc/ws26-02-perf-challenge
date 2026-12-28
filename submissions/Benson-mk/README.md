@@ -1,17 +1,17 @@
 # Benson-mk — LegacyFlow
 
-**Post-deadline v24 checkpoint.** The ordered FP64 path passed 5,296
-checked calls. At N=1,024 and D=128 with 513 nonzero coefficients, the
-full solve fell from 202.9562 to 2.1383 ms versus v23. The synthetic Broad
-median measured 11.5811 ms against 11.7301 ms for v23. The official **11.700083 ms**
-belongs to the submitted correction `c356a3f`.
-[Measurements, accuracy and trade-offs](REVIEW.md#v24-ordered-fp64-slices)
+**Post-deadline v25 checkpoint.** The full solver passed 6,768
+checked V100 calls. On a repeated-query recovery input with N=1,024,
+D=128 and 15,360 nonzero coefficients, v25 took 6.7003 ms versus
+34.6275 ms for v24. Fresh synthetic Broad measured 11.7494 ms versus
+11.7883 ms. The official **11.700083 ms** belongs to `c356a3f`.
+[Measurements, accuracy and trade-offs](REVIEW.md#v25-repeated-fp64-queries)
 
 The correction window ended at 00:00 HKT on 29 December 2026.
 This research update follows that cutoff. Organizer acceptance and
 regrading are unconfirmed.
 The public evaluator passed all four cases on a 150 W V100 PCIe ×16.
-The public benchmark medians were **0.70 ms** over 3 trials and **0.70 ms** over 5 trials.
+The public benchmark medians were **0.77 ms** over 3 trials and **0.68 ms** over 5 trials.
 [Original pooling correction](REVIEW.md#fp64-pooling-correction) ·
 [Checkpoint history and trade-offs](REVIEW.md)
 
@@ -42,6 +42,9 @@ Python entry point uses `ctypes` and returns two FP64 NumPy arrays.
   in slices of up to 512 and reuses them across keys. Longer lists use
   transposed keys when available. The full scalar loop covers empty
   lists, unsupported dimensions and out-of-range values.
+  On repeated queries the GPU compares every input bit with one
+  representative in the same tile before copying a completed pooled
+  result. Every particle still contributes to its own grid coordinate.
 - **Diffusion** uses eight-step FP32 sweeps on eligible fields. After
   an initial sequence of ordinary updates, smooth bands can use an
   eight-stage approximation to 16 updates. With many writes concentrated

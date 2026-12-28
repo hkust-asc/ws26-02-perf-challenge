@@ -11,6 +11,74 @@ The original v20 experiments predated the discovery of the bounded pooling failu
 [v14 experiments](#v14-experiments) · [v13 measurements](#matched-measurements) ·
 [Public timing variability](#public-timing-variability) · [v12 implementation](#v12-implementation-details)
 
+## v25 repeated FP64 queries
+
+At N=1,024 and D=128, a repeated-query case with 15,360 nonzero coefficients fell from **34.6275 to 6.7003 ms** (5.17×) relative to local v24 (`714795a`). The 513-coefficient case fell from **2.1193 to 0.7708 ms** (2.75×). These workloads force ordered FP64 recovery. Fresh synthetic Broad measured **11.7494 ms** with v25 versus 11.7883 ms for v24, 0.33% lower. The submitted correction `c356a3f` received 11.700083 ms in the Dec 28 official grading.
+
+### Reuse and numerical safeguards
+
+When two queries are bitwise identical, their complete score rows against the same ordered set of keys agree. Their normalized pooled vectors and energies agree as well. A host sample of 16 adjacent pairs enables the comparison after two matches on a panel of at least 64 particles and at most 128 features. Every participating GPU block compares all feature bits with a designated row in its own group of up to 32. Each group uses one fixed representative near its center. A difference of one bit, including the sign bit of zero, keeps the full calculation. All original keys and every particle deposit remain in the solve.
+
+A negative denominator encodes the tile-relative source row. Completed valid denominators are positive. The designated row always produces its own result, eliminating transitive dependencies. A separate warp per row expands references after all sources finish on the same stream and before the next tile uses the scratch. This adds a bounded CPU scan, a uniform block decision, and one conditional kernel launch. The scheme misses distant repetitions and can waste the comparison on low-reuse data. It requires no per-query allocation. The old linear, grouped and streamed paths retain their existing selection rules.
+
+### Verification
+
+- **6,768 checked full calls passed** across the screen, validation and confirmation jobs, counting repeats and warmups. The worst measured element used **65.1233%** of the allowed absolute plus relative tolerance. All checks include the final field and every particle energy.
+- Job 6939 contributed 3,120 calls for the selected solver. They include 193 bounded cancellation cases, 1,383 prior legal cases, 263 extended replays, 82 sparse metric cases, 62 boundaries, 27 paired-term cases, 84 coefficient support cases, 12 projection layouts, 80 duplicate-query controls, 72 active-row controls and 862 additional stress calls. Verification included retained outputs and noncontiguous inputs.
+- Of the 80 new duplicate-query cases, 64 fit the student limits. The x86-64 reduced oracle matched the original scalar order on 66 instances and the supplied simulator on six small cases. Copying an entire group indiscriminately would fail 33 of the controls. The 72 additional active-row problems all meet the student bounds and have strict ordered scalar references, including 15 original simulator comparisons. Twelve produce identical regrouped queries but distinguishable reference energies. These support tests required full precision even when the projected rows happened to agree.
+- Job 6938 compiled a clean copy of all seven build inputs, then ran the original D=88 simulator check on the PCIe ×4 V100. It reported a successful defense. Both public evaluations passed all four cases on PCIe ×16, with public benchmark medians of 0.77 ms over 3 trials (0.72–0.93 ms) and 0.68 ms over 5 trials (0.66–0.8 ms).
+
+### Full timing including transfers
+
+Jobs 6942 and 6944 used a 150 W V100 PCIe ×16, four vCPUs and 8 GiB. Memory was bound to node 0 with CPU places 0, 4, 1, 5. Each interpreter warmed three workloads, then measured three totals of three fresh-input calls including transfers, retries and synchronization. Four independent seed groups ran in both launch orders. The table shows medians of process medians and interquartile ranges. Positive savings denote shorter calls. Intervals use 5,000 resamples of entire seed groups and have limited precision with four groups.
+
+The labels `panel24`, `comp21` and `v19` refer to the parent checkpoint, the submitted correction and the prior best submission. Retention 1 holds the warmup results. Retention 2 keeps the latest output of each workload. The unlabelled rows use the ordinary output lifetime.
+
+| Baseline | Synthetic suite | Pairs | Control ms (IQR) | Candidate ms (IQR) | Time saved | Wins | 95% interval, saved time |
+|---|---|---:|---:|---:|---:|---:|---:|
+| panel24 | Broad | 8 | 11.7883 (0.1663) | 11.7494 (0.2908) | +0.33% | 3 | -0.89% to +1.24% |
+| panel24 | Irregular | 8 | 13.4703 (0.2504) | 13.5419 (0.1491) | -0.53% | 4 | -1.51% to +0.79% |
+| panel24 | Primary | 8 | 9.7001 (0.0453) | 9.6990 (0.0806) | +0.01% | 2 | -0.46% to +0.43% |
+| panel24 | Stretch | 8 | 15.7398 (0.1914) | 15.5430 (0.2281) | +1.25% | 7 | +0.12% to +1.47% |
+| panel24 | Varied | 8 | 12.1421 (0.0372) | 12.1851 (0.1467) | -0.35% | 2 | -1.53% to -0.20% |
+| panel24 | Broad (retain 1) | 8 | 11.7613 (0.3194) | 11.6804 (0.2189) | +0.69% | 5 | -0.62% to +1.97% |
+| panel24 | Broad (retain 2) | 8 | 11.7291 (0.0708) | 11.8068 (0.1358) | -0.66% | 3 | -0.95% to -0.29% |
+| comp21 | Broad | 8 | 11.4335 (0.2473) | 11.6630 (0.2124) | -2.01% | 0 | -2.73% to -0.73% |
+| comp21 | Irregular | 8 | 13.1464 (0.1563) | 13.5241 (0.1279) | -2.87% | 0 | -3.72% to -1.61% |
+| comp21 | Primary | 8 | 9.4463 (0.2002) | 9.7368 (0.2553) | -3.08% | 0 | -6.25% to -1.59% |
+| v19 | Broad | 8 | 11.3954 (0.1515) | 11.7489 (0.1289) | -3.10% | 2 | -3.38% to -0.38% |
+| v19 | Irregular | 8 | 13.1204 (0.0506) | 13.5285 (0.1001) | -3.11% | 0 | -3.39% to -1.97% |
+| v19 | Primary | 8 | 9.5181 (0.1866) | 9.7806 (0.3190) | -2.76% | 0 | -4.54% to -1.26% |
+
+| Broad control | Retain | Time saved with control first | Time saved with candidate first |
+|---|---|---:|---:|
+| panel24 | 0 | -0.03% | +1.17% |
+| panel24 | 1 | +0.48% | +0.43% |
+| panel24 | 2 | -1.52% | -0.06% |
+| comp21 | 0 | -1.80% | -2.67% |
+| v19 | 0 | -2.84% | -3.13% |
+
+In the separate same-process alternation, v25 won 18 of 36 Broad rounds. It measured 11.6063 ms (IQR 0.2802) in first position and 11.0975 ms (IQR 0.2471) in second. In fresh processes the Broad median was 2.01% higher than the submitted correction and 3.10% higher than v19. Any Broad differences reflect run variation and possible code-layout effects on paths that bypass query reuse.
+
+### Recovery timing
+
+In job 6942 each of four processes per solver warmed every control and timed three complete solves. The two solver orders alternate. V25 was faster in 27 of 45 comparisons. The largest percentage regression was on `d128-n511`, which went from 0.3411 to 0.3496 ms (2.48% more time). D=88 took 0.4758 ms versus 0.9014 ms and D=128 took 0.5839 versus 1.1435. The following high-density inputs include many identical feature vectors. Random continuous data seldom have this structure.
+
+| Input | Control ms (IQR) | Candidate ms (IQR) | Speedup | Candidate range in ms | Peak tolerance used |
+|---|---:|---:|---:|---:|---:|
+| N=256, D=44, 513 nonzero | 0.3222 (0.0102) | 0.2238 (0.0101) | 1.440× | 0.2168–0.2328 | 3.682% |
+| N=257, D=44, 1,024 nonzero | 0.4448 (0.0071) | 0.2856 (0.0068) | 1.558× | 0.2794–0.2967 | 3.894% |
+| N=257, D=64, 1,025 nonzero | 0.5678 (0.0054) | 0.4009 (0.0058) | 1.416× | 0.3929–0.4090 | 0.2081% |
+| N=511, D=64, 1,536 nonzero | 1.1557 (0.0181) | 0.4987 (0.0206) | 2.318× | 0.4913–0.5365 | 14.67% |
+| N=512, D=88, 2,049 nonzero | 1.5076 (0.0139) | 0.6438 (0.0083) | 2.342× | 0.6382–0.6715 | 17.54% |
+| N=513, D=88, 3,072 nonzero | 2.5051 (0.0467) | 0.9785 (0.0202) | 2.560× | 0.9709–1.0101 | 4.539% |
+| N=768, D=97, 4,096 nonzero | 6.0819 (0.0536) | 1.6840 (0.0482) | 3.612× | 1.6503–1.7141 | 3.653% |
+| N=1023, D=97, 5,120 nonzero | 12.2686 (0.0293) | 2.5058 (0.0641) | 4.896× | 2.4670–2.5744 | 52.99% |
+| N=1024, D=128, 513 nonzero | 2.1193 (0.0176) | 0.7708 (0.0083) | 2.749× | 0.7578–0.7891 | 48.61% |
+| N=1024, D=128, 1,025 nonzero | 3.1502 (0.0652) | 0.9378 (0.0101) | 3.359× | 0.9354–0.9623 | 29.99% |
+| N=1024, D=128, 8,192 nonzero | 18.6013 (0.2564) | 3.8645 (0.0525) | 4.813× | 3.8470–4.0221 | 48.12% |
+| N=1024, D=128, 15,360 nonzero | 34.6275 (0.5820) | 6.7003 (0.1185) | 5.168× | 6.6065–6.9311 | 61.73% |
+
 ## v24 ordered FP64 slices
 
 On a V100 PCIe ×16, v24 reduced the full solve for N=1,024, D=128 with 513 nonzero coefficients from **202.9562 to 2.1383 ms** (94.9×) relative to local v23 (`19f7d39`). With 15,360 coefficients the same dimensions went from **202.9532 to 34.6115 ms** (5.86×). These inputs force recovery. On the synthetic Broad trio, v24 took **11.5811 ms** versus 11.7301 ms for v23, 1.27% lower. Only the submitted compensation (`c356a3f`) has the 11.700083 ms official grade recorded on Dec 28.
