@@ -218,6 +218,86 @@ bool pack_features(const double* input, int* packed, int count, bool cached, int
     return true;
 }
 
+constexpr int max_rows = 4;
+constexpr int max_features = 128;
+
+// A sparse metric can leave queries identical even when the keys and
+// pooled values differ. Preserve the reference order for every key.
+#if defined(__GNUC__) && !defined(__clang__)
+__attribute__((optimize("fp-contract=off")))
+#endif
+[[gnu::noinline]] static bool sparse_energies(const double* p, const double* m,
+                                            double* energy, int n, int d,
+                                            unsigned char* labels) {
+#if defined(__clang__)
+    #pragma clang fp contract(off)
+#endif
+    constexpr int max_terms = 32;
+    int positions[max_terms], active[max_terms];
+    int terms = 0, columns = 0;
+    for (int a = 0; a < d; ++a) {
+        for (int b = 0; b < d; ++b) {
+            int index = a*d + b;
+            if (m[index] == 0.) continue;
+            if (terms == max_terms) return false;
+            positions[terms++] = index;
+            if (!columns || active[columns-1] != a) active[columns++] = a;
+        }
+    }
+
+    const double* queries[max_rows];
+    int count = 0;
+    for (int j = 0; j < n; ++j) {
+        const double* row = p + j*d;
+        int k = 0;
+        for (; k < count; ++k) {
+            int c = 0;
+            while (c < columns && std::memcmp(row + active[c], queries[k] + active[c],
+                                              sizeof(double)) == 0) ++c;
+            if (c == columns) break;
+        }
+        if (k == count) {
+            if (count == max_rows) return false;
+            queries[count++] = row;
+        }
+        labels[j] = k;
+    }
+
+    // The energy array is scratch until all representative norms are ready.
+    double* scores = energy;
+    double scale = std::sqrt(double(d));
+    double result[max_rows];
+    for (int k = 0; k < count; ++k) {
+        std::fill_n(scores, n, 0.);
+        for (int t = 0; t < terms; ++t) {
+            int index = positions[t];
+            int b = index % d;
+            double factor = queries[k][index / d] * m[index];
+            #pragma omp simd
+            for (int j = 0; j < n; ++j) scores[j] += factor * p[j*d + b];
+        }
+        for (int j = 0; j < n; ++j) scores[j] /= scale;
+        double largest = *std::max_element(scores, scores + n);
+        double total = 0.;
+        for (int j = 0; j < n; ++j) {
+            scores[j] = std::exp(scores[j] - largest);
+            total += scores[j];
+        }
+        double pooled[max_features] = {};
+        for (int j = 0; j < n; ++j) {
+            double weight = scores[j] / total;
+            #pragma omp simd
+            for (int b = 0; b < d; ++b) pooled[b] += weight * p[j*d + b];
+        }
+        double norm = 0.;
+        for (int b = 0; b < d; ++b) norm += pooled[b] * pooled[b];
+        if (!std::isfinite(norm)) return false;
+        result[k] = norm;
+    }
+    for (int j = 0; j < n; ++j) energy[j] = result[labels[j]];
+    return true;
+}
+
 // The scalar reference rounds each multiplication before accumulating it.
 // Shared keys reuse their score, never their multiplicity in a reduction.
 #if defined(__GNUC__) && !defined(__clang__)
@@ -227,9 +307,7 @@ bool ordered_energies(const double* p, const double* m, double* energy, int n, i
 #if defined(__clang__)
     #pragma clang fp contract(off)
 #endif
-    constexpr int max_rows = 4;
     constexpr int max_particles = 4096;
-    constexpr int max_features = 128;
     if (n < 64 || n > max_particles || d < 1 || d > max_features || n*d > 262144)
         return false;
 
@@ -241,7 +319,7 @@ bool ordered_energies(const double* p, const double* m, double* energy, int n, i
         int k = 0;
         while (k < count && std::memcmp(rows[k], row, d*sizeof(double)) != 0) ++k;
         if (k == count) {
-            if (count == max_rows) return false;
+            if (count == max_rows) return sparse_energies(p, m, energy, n, d, labels);
             rows[count++] = row;
         }
         labels[j] = k;

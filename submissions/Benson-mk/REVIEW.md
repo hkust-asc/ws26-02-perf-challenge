@@ -13,6 +13,82 @@ The first post-deadline push reached PR #10 at 01:01:36 HKT on 29 December 2026,
 [v14 experiments](#v14-experiments) · [v13 measurements](#matched-measurements) ·
 [Public timing variability](#public-timing-variability) · [v12 implementation](#v12-implementation-details)
 
+## v28 sparse query reuse in ordered FP64 attention
+
+On 56 eligible metric cases, v28 matched every reference energy array bit for bit. V27 matched eight. Median time saved across individual cases was **80.60%**, with 56/56 wins against v27. The 40 fallback controls took 1.77% longer at the median with 6 wins. The largest relative slowdown on those controls was 39.07% on `sparse38-48` (0.0923 to 0.1284 ms). Ordinary synthetic Broad measured **11.8237 ms** versus 11.9701 for v27 (1.22% lower). The confirmed public grade of 11.700083 ms applies to the earlier v21 fix `c356a3f`.
+
+### When reuse applies
+
+If the complete-row lookup misses, count nonzero coefficients in row-major order. With at most 32 entries and four distinct queries on the active metric rows, the full-precision route can share score and pooling work among queries. Compare original FP64 bytes before grouping. Maintain every original key and value in order, even when their features differ only at inactive query positions. Separate multiplication and addition preserve the reference reduction. After normalizing and pooling, copy the energy for each matching query and deposit at each original coordinate.
+
+The existing size, shape and precision conditions still apply. The branch uses the pending energy array as temporary score storage and the existing label storage for the query map. Its cost includes scanning the metric, checking query equality and reading all value columns in the pooling pass. Unsupported inputs resume the existing evaluation. The limited support avoids large host reductions on general matrices. The CPU math library can affect last bits on other platforms.
+
+### Numerical verification
+
+- All **16,676** v28 complete V100 calls passed including the initial screen, warmups and repeats. The peak consumed **65.0644%** of 1e−6 + 1e−5 × |reference|. Each grid and energy element was checked separately.
+- All four public cases passed twice. Public benchmark medians were 0.74 ms over 3 trials (0.72–1.45 ms) and 0.83 ms over 5 trials (0.66–0.89 ms). Job 7036 then exercised the rebuilt library on 3,932 full calls including 193 targeted legal cases, 1,383 prior legal cases, 263 extended replays, repeated queries, metric boundaries, retained outputs, range guards and full-field changes. All 193 cancellation energies agreed exactly. The unchanged evaluator also passed the real D88 case on a separate clean build in job 7037.
+- The 96 new whole problems include 88 within the student bounds. Ninety include strict scalar cross-checks, with 13 independent original Python simulator comparisons. Thirty of the 56 eligible grid arrays agreed bit for bit. The other grids meet the elementwise criterion. The archived Broad attention warmup at offset 76,000 passed all six independent replays at up to 22.46398% of tolerance. This shape exceeds the student bound on N.
+- An additional **376/376** representative synthetic inputs passed on the same rebuilt v28 binary in job 7043. The 256 attention, 80 hotspot and 40 field inputs span five suites. The peak reached **77.3721%** on Stretch attention at offset 162,004, grid cell (425, 421). V26 and v27 also passed all 376. V19 and v21 each missed only the positive control, Broad attention at offset 76,000, at cell (349, 510). Both independent CPU references confirmed the failure. These tests exceed the student input limits and include one known failure by design. They are separate from the timing and validation count above.
+
+### Individual timing for recovery
+
+Job 7039 measured four fresh processes per solver and three timed calls after one warmup, reversing process order. Each row summarizes the per-input reductions from matching medians of process medians. The six examples show the lowest, lower-middle and highest savings within each new family. They include the cost of the eligibility test and all transfers. The full records include every control.
+
+| Control family | Cases | Faster | Median time saved | Largest cost or smallest gain | Best saving | Peak tolerance used |
+|---|---:|---:|---:|---:|---:|---:|
+| Eligible | 56 | 56 | +80.60% | +12.88% | +98.16% | 2.802e-09% |
+| Fallback | 40 | 6 | -1.77% | -39.07% | +37.03% | 0.5788% |
+| TableCost | 96 | 27 | -0.56% | -14.42% | +4.45% | 0.5641% |
+| SeamCost | 24 | 2 | -2.38% | -7.54% | +0.77% | 3.231e-19% |
+| ActiveCost | 72 | 45 | +0.76% | -24.88% | +92.39% | 6.773e-05% |
+| Sensitive | 8 | 0 | -4.40% | -7.51% | -1.91% | 3.388e-13% |
+| Metric | 11 | 6 | +0.47% | -6.15% | +1.54% | 3.237e-06% |
+| Curve | 14 | 1 | -1.22% | -2.39% | +0.52% | 8.151e-08% |
+| Support | 12 | 7 | +0.78% | -6.24% | +4.53% | 2.019e-20% |
+
+| Case | N | D | Metric nonzeros | v27 ms (IQR) | v28 ms (IQR) | Saved |
+|---|---:|---:|---:|---:|---:|---:|
+| sparse38-27 | 65 | 44 | 0 | 0.3007 (0.0084) | 0.2620 (0.0039) | +12.88% |
+| sparse38-58 | 1023 | 127 | 32 | 1.2164 (0.0083) | 0.2390 (0.0100) | +80.35% |
+| sparse38-92 | 4095 | 64 | 1 | 12.1367 (0.0440) | 0.2227 (0.0183) | +98.16% |
+| sparse38-48 | 7 | 8 | 32 | 0.0923 (0.0066) | 0.1284 (0.0032) | -39.07% |
+| sparse38-68 | 895 | 96 | 33 | 0.9961 (0.0066) | 1.0145 (0.0242) | -1.84% |
+| sparse38-06 | 943 | 95 | 1 | 1.7442 (0.0060) | 1.0983 (0.0246) | +37.03% |
+
+Of the 237 earlier controls, 88 improved. Elapsed time at the median rose 0.55%. The largest relative slowdown among those controls was `active29/2-00` from 0.1212 to 0.1513 ms (24.88% longer). The largest relative slowdown in the 40 new fallback controls occurred below the 64-particle cutoff, so the sparse routine was ineligible.
+
+### Full timing including transfers
+
+Jobs 7039 and 7041 used a 150 W V100 PCIe ×16, four vCPUs and 8 GiB. Memory was bound to node 0 with CPU places 0, 4, 1, 5. Each interpreter warmed three workloads, then measured three totals of three fresh-input calls including transfers, retries and synchronization. Four independent seed groups ran in both launch orders. The table shows medians of process medians and interquartile ranges. Positive savings denote shorter calls. Intervals use 5,000 resamples of entire seed groups and have limited precision with four groups.
+
+The labels `mark39`, `comp21` and `v19` refer to the parent checkpoint, the graded v21 correction and the historical best submission. Retention 1 holds the warmup results. Retention 2 keeps the latest output of each workload. The unlabelled rows use the ordinary output lifetime.
+
+| Baseline | Synthetic suite | Pairs | Control ms (IQR) | Candidate ms (IQR) | Time saved | Wins | 95% interval, saved time |
+|---|---|---:|---:|---:|---:|---:|---:|
+| mark39 | Broad | 8 | 11.9701 (0.0982) | 11.8237 (0.1830) | +1.22% | 7 | -0.05% to +2.49% |
+| mark39 | Irregular | 8 | 13.5515 (0.1395) | 13.4866 (0.0728) | +0.48% | 4 | -0.37% to +0.62% |
+| mark39 | Primary | 8 | 9.7042 (0.1042) | 9.7027 (0.0426) | +0.02% | 4 | -0.47% to +0.95% |
+| mark39 | Stretch | 8 | 15.7787 (0.2108) | 15.7199 (0.1345) | +0.37% | 5 | -0.31% to +0.96% |
+| mark39 | Varied | 8 | 12.1890 (0.0201) | 12.1588 (0.1547) | +0.25% | 5 | -1.04% to +0.53% |
+| mark39 | Broad (retain 1) | 8 | 11.8418 (0.1721) | 11.7545 (0.1248) | +0.74% | 4 | -0.08% to +1.18% |
+| mark39 | Broad (retain 2) | 8 | 11.7756 (0.0708) | 11.8278 (0.1624) | -0.44% | 2 | -1.23% to +0.12% |
+| comp21 | Broad | 8 | 11.7192 (0.2172) | 11.8275 (0.3002) | -0.92% | 2 | -2.02% to -0.01% |
+| comp21 | Irregular | 8 | 13.1217 (0.2347) | 13.4825 (0.1139) | -2.75% | 0 | -3.33% to -1.93% |
+| comp21 | Primary | 8 | 9.3967 (0.0973) | 9.7718 (0.1006) | -3.99% | 0 | -4.54% to -3.37% |
+| v19 | Broad | 8 | 11.5708 (0.2782) | 11.8551 (0.1996) | -2.46% | 0 | -4.02% to -1.41% |
+| v19 | Irregular | 8 | 13.1692 (0.1453) | 13.4523 (0.0767) | -2.15% | 0 | -2.96% to -1.81% |
+| v19 | Primary | 8 | 9.4712 (0.2333) | 9.7882 (0.2231) | -3.35% | 0 | -4.11% to -2.43% |
+
+| Broad control | Retain | Time saved with control first | Time saved with candidate first |
+|---|---|---:|---:|
+| mark39 | 0 | +1.18% | +1.16% |
+| mark39 | 1 | +0.29% | +0.94% |
+| mark39 | 2 | +0.08% | -1.07% |
+| comp21 | 0 | -1.35% | -1.18% |
+| v19 | 0 | -3.56% | -1.53% |
+
+In the separate same-process alternation, v28 won 19 of 36 Broad rounds. It measured 11.9116 ms (IQR 0.1794) in first position and 11.4026 ms (IQR 0.3362) in second. In fresh processes the Broad median was 0.92% higher than the graded v21 correction and 2.46% higher than v19. The ordinary workloads exercise the compact field path. The new full-precision branch runs on recovery and other eligible FP64 calls. The interval for ordinary Broad crosses zero. The measured difference on that suite is inconclusive.
+
 ## v27 single-cell field recovery
 
 When a single final cell was 2.01, the Broad square solve fell from **24.4760 to 4.8761 ms** (80.08% less time) and the hotspot from **17.1402 to 3.3365 ms** (80.53%) against v26 (`652e017`). Across the 18 eligible cases the median reduction was **78.67%**, with individual savings from 74.96% to 80.53%. Ordinary synthetic Broad measured **11.6179 ms** versus 11.7308 for v26, 0.96% lower. The submitted correction `c356a3f` received 11.700083 ms in the December 28 official grading.

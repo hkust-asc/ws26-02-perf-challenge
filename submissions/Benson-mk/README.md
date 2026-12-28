@@ -1,16 +1,17 @@
 # Benson-mk — LegacyFlow
 
-**Post-deadline v27 checkpoint.** All 6,052 checked V100 calls passed.
-For one final grid value of 2.01 the square solve took 4.8761 ms versus
-24.4760 ms for v26. Ordinary synthetic Broad measured 11.6179 ms versus
-11.7308 ms. The official **11.700083 ms** belongs to `c356a3f`.
-[Measurements, accuracy and trade-offs](REVIEW.md#v27-single-cell-field-recovery)
+**Post-deadline v28 checkpoint.** The 16,676 V100 calls and 376 additional
+representative cases passed. Peak tolerance use across both was 77.37%.
+The 56 eligible sparse cases matched every FP64 reference energy and saved
+80.60% at the median against v27. Ordinary synthetic Broad measured
+11.8237 ms versus 11.9701 ms. The official **11.700083 ms** belongs to `c356a3f`.
+[Verification and trade-offs](REVIEW.md#v28-sparse-query-reuse-in-ordered-fp64-attention)
 
 The correction window ended at 00:00 HKT on 29 December 2026.
 This research update follows that cutoff. Organizer acceptance and
 regrading are unconfirmed.
 The public evaluator passed all four cases on a 150 W V100 PCIe ×16.
-The public benchmark medians were **0.81 ms** over 3 trials and **0.70 ms** over 5 trials.
+The public benchmark medians were **0.74 ms** over 3 trials and **0.83 ms** over 5 trials.
 [Original pooling correction](REVIEW.md#fp64-pooling-correction) ·
 [Checkpoint history and trade-offs](REVIEW.md)
 
@@ -47,6 +48,9 @@ Python entry point uses `ctypes` and returns two FP64 NumPy arrays.
   For up to four distinct complete feature rows on supported full-precision
   inputs, the CPU computes a table of ordered scores. It retains all keys
   in their original order for normalization and pooling.
+  With at most 32 nonzero metric entries, up to four distinct queries
+  on the active metric rows can also share this work. All value columns
+  and all key occurrences still participate in the pooled vector.
 - **Diffusion** uses eight-step FP32 sweeps on eligible fields. After
   an initial sequence of ordinary updates, smooth bands can use an
   eight-stage approximation to 16 updates. With many writes concentrated
