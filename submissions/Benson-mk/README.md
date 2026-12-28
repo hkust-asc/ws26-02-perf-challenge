@@ -1,18 +1,18 @@
 # Benson-mk — LegacyFlow
 
-**Post-deadline v22 checkpoint.** Compensated pooling and ordered sparse
-score evaluation on the v20 recovery line passed 4,587 checked calls on V100.
-On the targeted 128-feature cancellation case, full solve time went from
-214.5756 to 1.7071 ms (125.7×). Synthetic Broad measured 11.8121 ms versus
-11.6371 ms on the same integrated build before the sparse optimization.
-The official **11.700083 ms** belongs to the submitted correction `c356a3f`.
-[Measurements, accuracy and trade-offs](REVIEW.md#v22-integrated-recovery)
+**Post-deadline v23 checkpoint.** Ordered scalar recovery passed
+6,850 checked full calls on V100. The D=88 cancellation case fell from
+1.1408 to 0.8358 ms compared with v22. At D=128 with 257 nonzero
+coefficients, the time fell from 3.4150 to 0.2744 ms. Synthetic Broad
+measured 11.6311 ms versus 11.6348 ms for v22. The official **11.700083 ms**
+belongs to the submitted correction `c356a3f`.
+[Measurements, accuracy and trade-offs](REVIEW.md#v23-ordered-metric-plan)
 
 The correction window ended at 00:00 HKT on 29 December 2026.
 This research update follows that cutoff. Organizer acceptance and
 regrading are unconfirmed.
 The public evaluator passed all four cases on a 150 W V100 PCIe ×16.
-The public benchmark medians were **0.87 ms** over 3 trials and **0.77 ms** over 5 trials.
+The public benchmark medians were **0.71 ms** over 3 trials and **0.79 ms** over 5 trials.
 [Original pooling correction](REVIEW.md#fp64-pooling-correction) ·
 [Checkpoint history and trade-offs](REVIEW.md)
 
@@ -38,8 +38,10 @@ Python entry point uses `ctypes` and returns two FP64 NumPy arrays.
   guarded diffusion. Grid or combined failures trigger full FP64 recovery
   using the original arrays.
 - **Scalar recovery** accumulates sensitive rows with Neumaier correction.
-  Up to 256 nonzero metric entries can share one ordered list of FP64
-  query products across keys. Denser rows use the full scalar loop.
+  For up to 128 features, the CPU lists at most 512 nonzero metric
+  positions in row-major order. Each GPU block computes the rounded
+  query products once for all keys. Empty lists, denser metrics and
+  unsupported ranges use the full scalar loop.
 - **Diffusion** uses eight-step FP32 sweeps on eligible fields. After
   an initial sequence of ordinary updates, smooth bands can use an
   eight-stage approximation to 16 updates. With many writes concentrated

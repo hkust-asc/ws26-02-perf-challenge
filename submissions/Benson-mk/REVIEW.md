@@ -11,6 +11,96 @@ The original v20 experiments predated the discovery of the bounded pooling failu
 [v14 experiments](#v14-experiments) · [v13 measurements](#matched-measurements) ·
 [Public timing variability](#public-timing-variability) · [v12 implementation](#v12-implementation-details)
 
+## v23 ordered metric plan
+
+V23 accelerates the scalar FP64 recovery in local v22 (`87d86a3`). It passes **6,850 ratio-checked full calls**, including warmups, repeats and re-entry. Peak use of the contest tolerance was **65.12%** across both outputs. At 257 nonzero coefficients and D=128, the full solve took 0.2744 ms versus 3.4150 ms for v22. On the original D=88 cancellation case it took 0.8358 ms versus 1.1408 ms. The synthetic Broad median was **11.6311 ms** versus 11.6348 ms for v22, 0.03% lower in this comparison. The sub-10 ms target is still open.
+
+For D up to 128, the host prepares an ordered list of at most 512 nonzero (row, column) positions in the metric, once per call that may use scalar recovery. The GPU gets the positions as one 1,028-byte read-only launch argument. A block that needs recovery computes each rounded query product once and shares it across all keys. Both indices fit in a byte. Multiplication and addition retain the order of the scalar loop, with separate FP64 roundings. Under the existing finite magnitude guards an omitted zero term can change a zero sign, which has no effect after exponentiation. The solver uses the full loop when the list is empty, the matrix has more than 512 entries, the width exceeds 128 or the precision guards require it. Neumaier pooling protects small contributions between cancelling features.
+
+This research line combines the submitted compensation with the local v20 protections against errors on larger streamed inputs. It also retains staged retries, signed 24-bit field input and the capped output pool. The submitted correction `c356a3f` received **11.700083 ms** from the organizers. The Dec 28 snapshot kept the v19 best of 11.693195 ms at rank 2. All v23 measurements here are local. [Organizer leaderboard](https://hkust-asc.github.io/ws26-02-perf-challenge/)
+
+### Validation on V100
+
+- Job 6877 built the seven identical inputs independently. The unmodified evaluator checked the legal D=88 input against the original simulator and reported HACK DEFENDED, with maximum absolute error 5.02e-7. The verifier used a PCIe ×4 V100. Its cold invocation is excluded from all timing tables.
+- On PCIe ×16, job 6878 verified all 193 targeted inputs, 1,383 prior legal controls, 82 metric boundary cases, 263 extended replays and 862 additional solves. The four public cases passed twice. Public benchmark medians were 0.71 ms (range 0.71–0.73 over three trials) and 0.79 ms (0.77–0.81 over five). These evaluator calls and the direct verifier are separate from the ratio-checked total.
+- The 193 targeted inputs include 87 student-eligible failures on v19. The separate 263 larger inputs include 76 failures in the original 216-case contact family and 47 in other families. V19 and the submitted compensation both miss the same 123 extended cases. The local v23 replay passed every case.
+- Jobs 6881 and 6882 combine 255–257 and 511–513 nonzero coefficients with cancellation at shared deposits. Two independent CPU calculations agreed bit for bit on all 27 new legal inputs. The supplied simulator also matched the three smallest cases. All 108 checked calls across the submitted, combined, v22 and v23 solvers passed. Peak v23 use was 61.73%. All checks apply 1e-6 + 1e-5 × |reference| separately to each grid and energy element. These examples target known risks and cannot establish a universal error bound.
+
+### Recovery timing
+
+Job 6885 ran full solves in four fresh processes per solver with one warmup and three timed calls in each, reversing launch order across cycles. Tables give the median of process medians, interquartile range in parentheses and the range across process medians. A positive saving means shorter elapsed time. The peak fraction is the largest error divided by the allowed error. The results include all controls, including slower cases.
+
+| Input | Control ms (IQR) | Candidate ms (IQR) | Time saved | Candidate range, ms | Peak fraction |
+|---|---:|---:|---:|---:|---:|
+| d128 | 1.8638 (0.0174) | 1.0986 (0.0095) | +41.06% | 1.0845–1.1026 | 0.61727 |
+| d24 | 0.6226 (0.0025) | 0.5938 (0.0100) | +4.63% | 0.5892–0.6015 | 0.22933 |
+| d64 | 0.9403 (0.0089) | 0.7923 (0.0176) | +15.74% | 0.7834–0.8042 | 0.41884 |
+| d88 | 1.1408 (0.0030) | 0.8358 (0.0041) | +26.74% | 0.8278–0.8437 | 0.50247 |
+| evolved | 1.8767 (0.0303) | 1.1154 (0.0163) | +40.57% | 1.1002–1.1373 | 0.59103 |
+| mixed-00 | 0.1599 (0.0018) | 0.1734 (0.0064) | -8.45% | 0.1527–0.1746 | 0.031261 |
+| mixed-19 | 1.0037 (0.0043) | 0.8100 (0.0212) | +19.31% | 0.7925–0.8247 | 0.14603 |
+| round-1-0-0 | 1.8609 (0.0096) | 1.0836 (0.0125) | +41.77% | 1.0746–1.1050 | 0.65123 |
+| row06, D=95, 32 entries | 0.3166 (0.0007) | 0.2505 (0.0062) | +20.89% | 0.2457–0.2543 | 9.9434e-10 |
+| row19, D=96, 256 entries | 0.4423 (0.0061) | 0.3822 (0.0035) | +13.58% | 0.3794–0.3884 | 1.2623e-09 |
+| row20, D=97, 257 entries | 1.5855 (0.0069) | 0.2576 (0.0035) | +83.75% | 0.2535–0.2609 | 1.337e-09 |
+| row25, D=44, 1936 entries | 0.4146 (0.0034) | 0.3981 (0.0032) | +3.99% | 0.3959–0.4015 | 1.1559e-09 |
+| row45, D=127, 256 entries | 0.3699 (0.0027) | 0.1857 (0.0020) | +49.79% | 0.1842–0.1875 | 2.4363e-09 |
+| row46, D=128, 257 entries | 3.4150 (0.0021) | 0.2744 (0.0020) | +91.96% | 0.2713–0.2767 | 1.6792e-09 |
+| row47, D=129, 288 entries | 3.2955 (0.0056) | 2.4173 (0.0010) | +26.65% | 2.4165–2.4178 | 1.3837e-09 |
+| row51, D=64, 4096 entries | 0.2607 (0.0063) | 0.2542 (0.0069) | +2.48% | 0.2491–0.2591 | 3.2366e-08 |
+| row68, D=97, 224 entries | 0.3330 (0.0017) | 0.2509 (0.0071) | +24.64% | 0.2473–0.2548 | 5.5557e-09 |
+| row70, D=128, 255 entries | 0.4028 (0.0007) | 0.2124 (0.0036) | +47.27% | 0.2100–0.2201 | 2.6229e-10 |
+| row77, D=88, 7744 entries | 0.5431 (0.0035) | 0.5658 (0.0019) | -4.17% | 0.5649–0.5699 | 1.8391e-10 |
+
+### Density at fixed shape
+
+These 131-particle controls hold the keys, coordinates and grid fixed for each width and extend the same nonzero prefix. At D=128, 512 to 513 entries increased v23 time from 0.3242 to 3.6473 ms. At D=97 the same transition took 0.3048 to 1.5069 ms. The capacity change moves a sharp boundary. It leaves denser cases as an optimization target.
+
+| Input | Control ms (IQR) | Candidate ms (IQR) | Time saved | Candidate range, ms | Peak fraction |
+|---|---:|---:|---:|---:|---:|
+| d128-n16384 | 3.6185 (0.0179) | 3.6405 (0.0027) | -0.61% | 3.6385–3.6453 | 8.151e-10 |
+| d128-n255 | 0.4580 (0.0058) | 0.2629 (0.0075) | +42.61% | 0.2583–0.2698 | 6.6317e-10 |
+| d128-n256 | 0.4556 (0.0052) | 0.2634 (0.0035) | +42.18% | 0.2583–0.2661 | 6.2172e-10 |
+| d128-n257 | 3.8077 (0.0186) | 0.2628 (0.0017) | +93.10% | 0.2612–0.2653 | 6.4935e-10 |
+| d128-n511 | 3.7220 (0.0222) | 0.3268 (0.0013) | +91.22% | 0.3254–0.3282 | 4.8356e-10 |
+| d128-n512 | 3.7214 (0.0216) | 0.3242 (0.0009) | +91.29% | 0.3236–0.3248 | 5.5264e-10 |
+| d128-n513 | 3.7205 (0.0184) | 3.6473 (0.0085) | +1.97% | 3.6436–3.6562 | 8.0133e-10 |
+| d97-n255 | 0.3484 (0.0047) | 0.2696 (0.0011) | +22.62% | 0.2687–0.2702 | 2.5543e-10 |
+| d97-n256 | 0.3471 (0.0091) | 0.2686 (0.0026) | +22.61% | 0.2681–0.2763 | 2.5543e-10 |
+| d97-n257 | 1.4583 (0.0351) | 0.2693 (0.0026) | +81.53% | 0.2675–0.2755 | 3.2509e-10 |
+| d97-n511 | 1.4175 (0.0105) | 0.3018 (0.0035) | +78.71% | 0.2997–0.3039 | 2.5543e-10 |
+| d97-n512 | 1.4248 (0.0172) | 0.3048 (0.0028) | +78.61% | 0.3017–0.3060 | 2.5543e-10 |
+| d97-n513 | 1.4242 (0.0183) | 1.5069 (0.0008) | -5.80% | 1.5065–1.5079 | 2.5543e-10 |
+| d97-n9409 | 1.3770 (0.0169) | 1.5096 (0.0032) | -9.63% | 1.5058–1.5120 | 2.9026e-10 |
+
+### Fresh three-workload trials
+
+Jobs 6885 and 6887 compare the selected build in both process orders over four independent seed groups per suite. Each process warms the three workloads, then runs three fresh-input rounds with full transfers and synchronization. A sample is the sum of the three calls in a round. The table gives the median of process medians, with interquartile ranges. The 95% resampling intervals use 5,000 draws of whole seed groups, preserving both launch orders. Four groups provide limited resolution for small changes. The hardware was a 150 W Tesla V100 PCIe ×16 with four vCPUs, 8 GiB and node-0 memory. The tables exclude the original screen and profiler. The labels `robust22`, `comp21` and `v19` refer to the parent, the submitted solver and the previous v19 solver.
+
+| Baseline | Synthetic suite | Pairs | Control ms (IQR) | Candidate ms (IQR) | Time saved | Wins | 95% interval, saved time |
+|---|---|---:|---:|---:|---:|---:|---:|
+| robust22 | Broad | 8 | 11.6348 (0.0333) | 11.6311 (0.1825) | +0.03% | 5 | -0.55% to +0.70% |
+| robust22 | Irregular | 8 | 13.5101 (0.0586) | 13.4700 (0.1238) | +0.30% | 5 | -0.21% to +1.42% |
+| robust22 | Primary | 8 | 9.7089 (0.2355) | 9.6679 (0.0894) | +0.42% | 4 | -2.10% to +1.53% |
+| robust22 | Stretch | 8 | 15.7287 (0.3471) | 15.6330 (0.1903) | +0.61% | 5 | -0.21% to +1.38% |
+| robust22 | Varied | 8 | 12.2501 (0.2975) | 12.1676 (0.1043) | +0.67% | 5 | -0.54% to +3.00% |
+| comp21 | Broad | 8 | 11.2694 (0.1061) | 11.6321 (0.1685) | -3.22% | 0 | -4.78% to -2.65% |
+| comp21 | Irregular | 8 | 13.0795 (0.2571) | 13.4720 (0.1721) | -3.00% | 0 | -3.20% to -2.58% |
+| comp21 | Primary | 8 | 9.6224 (0.4716) | 9.6504 (1.0073) | -0.29% | 2 | -29.89% to +1.07% |
+| v19 | Broad | 8 | 11.2130 (0.2434) | 11.6113 (0.1316) | -3.55% | 1 | -4.70% to -1.41% |
+| v19 | Irregular | 8 | 13.1625 (0.1123) | 13.4225 (0.1331) | -1.97% | 1 | -3.59% to -1.37% |
+| v19 | Primary | 8 | 9.3797 (0.0569) | 9.6866 (0.0821) | -3.27% | 1 | -4.36% to -2.77% |
+
+The Broad interval for the v22 comparison spans zero, as do the other four suites. These runs support a recovery improvement with unresolved changes to ordinary throughput. Primary varied especially widely in the separate comparison with the submitted solver. The table keeps those samples.
+
+A separate same-process control gave v23 18 wins in 36 Broad rounds. Its median was 11.6131 ms (IQR 0.3847) in first position and 11.0421 ms (IQR 0.1447) in second. Order effects can exceed the apparent gain of a small change. Compared with the submitted solver, fresh Broad time was 3.22% higher. Compared with v19 it was 3.55% higher. These are separate matched runs.
+
+### Decisions and trade-offs
+
+- Each scalar block now reserves 6,272 bytes of shared memory including reductions. NVCC reported 62 registers per thread, zero spills and zero stack frame on sm_70. Building the list once removes the repeated warp scan but increases CPU work and launch data. The dense D=88 control took 4.17% longer and the small mixed-00 case took 8.45% longer. The list also requires CUDA support for a grid-constant parameter, available in the tested 12.4 build.
+- Increasing the existing single-warp list alone gave 1.8015 ms on D=128. A cooperative block scan gave 1.1899 ms and handled a dense control more cheaply. The host list gave 1.0879 ms on D=128 in that same initial screen and the best result on both 257-entry controls. Simpler sharing and faster sparse recovery justified the measured dense cost.
+- The validation archive records complete calls and replays, including repetitions, at the cost of a larger evidence set. Fresh processes reduce history effects at the cost of startup and fewer independent inputs per allocation. Synthetic controls give reproducible comparisons while the hidden shapes and official placement remain unknown. The local branch preserves the original measurements and source digests.
+
 ## v22 integrated recovery
 
 ### Scope and numerical behavior

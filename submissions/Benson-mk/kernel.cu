@@ -271,13 +271,38 @@ __global__ void check_scale(const double* p, int n, int d, double factor,
         atomicMax(largest_norm2, static_cast<unsigned long long>(__double_as_longlong(norm2)));
 }
 
+// Supply the scalar retry with the metric positions once per launch.
+// Both indices fit in a byte. A dense metric uses the original loops.
+struct SparseMetric {
+    static constexpr int capacity = 512;
+    uchar2 entries[capacity];
+    int count;
+};
+
+SparseMetric metric_positions(const double* matrix, int d) {
+    SparseMetric plan{};
+    if (d > 128) return plan;
+    for (int a = 0; a < d; ++a) {
+        for (int b = 0; b < d; ++b) {
+            if (matrix[a*d+b] == 0.) continue;
+            if (plan.count == SparseMetric::capacity) {
+                plan.count = 0;
+                return plan;
+            }
+            plan.entries[plan.count++] = make_uchar2(a, b);
+        }
+    }
+    return plan;
+}
+
 // Check the actual pooled norm before spending time on sensitive rows.
 // The weights have a common scale within each row.
 __global__ void refine_pool(const unsigned long long* largest_norm2, double* weights,
                             double* sums, double* denominators, const double* queries,
                             const double* p, const double* m, int n, int d,
                             double metric_norm2, double factor, DepositBudget budget,
-                            const double* key_norms, int base) {
+                            const double* key_norms, int base,
+                            const __grid_constant__ SparseMetric plan) {
     if (!*largest_norm2) return;
     double* pooled = sums + size_t(blockIdx.x) * d;
     double norm2 = 0;
@@ -338,38 +363,19 @@ __global__ void refine_pool(const unsigned long long* largest_norm2, double* wei
         if (slope*sqrt(max_norm2) < .05 && margin <= limit) return;
     }
 
-    // Reuse query times nonzero metric entries for every surviving key.
-    // Append in (a, b) order to preserve scalar rounding. With bounded
-    // features, omitted zero products can only change a zero sign.
-    // A dense or unsupported metric falls through to the original loop.
-    constexpr int capacity = 256;
-    __shared__ double factors[capacity];
-    __shared__ int columns[capacity];
-    __shared__ int length;
-    if (threadIdx.x < warp) {
-        int count = 0;
-        if (d <= 128 && max_norm2 <= fast_norm2_limit && isfinite(metric_norm2)) {
-            for (int first = 0; first < d*d; first += warp) {
-                int i = first + threadIdx.x;
-                double value = i < d*d ? m[i] : 0.;
-                unsigned mask = __ballot_sync(0xffffffff, value != 0.);
-                int size = __popc(mask);
-                if (count + size > capacity) {
-                    count = 0;
-                    break;
-                }
-                if (value != 0.) {
-                    unsigned lower = (1u << threadIdx.x) - 1u;
-                    int slot = count + __popc(mask & lower);
-                    columns[slot] = i % d;
-                    factors[slot] = __dmul_rn(query[i / d], value);
-                }
-                count += size;
-            }
+    // A block shares the ordered, rounded query products across keys.
+    // With bounded features omitted terms can only change a zero sign.
+    __shared__ double factors[SparseMetric::capacity];
+    __shared__ int columns[SparseMetric::capacity];
+    int length = max_norm2 <= fast_norm2_limit && isfinite(metric_norm2) ? plan.count : 0;
+    if (length) {
+        for (int k = threadIdx.x; k < length; k += threads) {
+            uchar2 pos = plan.entries[k];
+            columns[k] = pos.y;
+            factors[k] = __dmul_rn(query[pos.x], m[pos.x*d + pos.y]);
         }
-        if (threadIdx.x == 0) length = count;
+        __syncthreads();
     }
-    __syncthreads();
 
     double largest = -INFINITY;
     for (int j = threadIdx.x; j < n; j += threads) {
@@ -2805,6 +2811,8 @@ Failure run(Workspace& ws, const double* host_p, const double* host_m, const dou
                 pad_values<<<n/8, dim3(32, 8), 0, stream>>>(p, padded, d, panel);
                 values = padded;
             }
+            SparseMetric positions;
+            if (!tensor) positions = metric_positions(host_m, d);
             for (int base = 0; base < n; base += rows) {
                 int count = std::min(rows, n - base);
                 size_t first = size_t(base) * d;
@@ -2845,7 +2853,7 @@ Failure run(Workspace& ws, const double* host_p, const double* host_m, const dou
                 if (!tensor) {
                     refine_pool<<<count, threads, 0, stream>>>(
                         largest_norm2, scores, sums+first, energy+base, p+first, p, m, n, d,
-                        metric_norm2, factor, budget, scores + attention - n, base);
+                        metric_norm2, factor, budget, scores + attention - n, base, positions);
                 }
             }
         }
