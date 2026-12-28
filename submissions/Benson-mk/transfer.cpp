@@ -1,6 +1,7 @@
 #include "transfer.h"
 
 #include <algorithm>
+#include <cfenv>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -25,6 +26,8 @@ constexpr double input_limit = 2.0 - 0.5 / input_scale;
 bool pack_one(double value, unsigned char* out) {
     if (!(std::abs(value) < input_limit)) return false;
     int scaled = int(std::nearbyint(value * input_scale));
+    // A directed rounding mode could still produce the reserved word.
+    if (std::abs(scaled) >= 2 * input_scale) return false;
     std::memcpy(out, &scaled, 3);
     return true;
 }
@@ -121,6 +124,24 @@ bool pack_grid(const double* input, unsigned char* buffer, int count, bool use24
     for (int i = end; i < count; ++i)
         if (!pack_one(input[i], buffer+3*i)) return false;
     return !invalid;
+}
+
+bool pack_exception(const double* input, unsigned char* buffer, int count,
+                    double maximum, double& value) {
+    if (std::fegetround() != FE_TONEAREST || _MM_GET_ROUNDING_MODE() != _MM_ROUND_NEAREST)
+        return false;
+    bool found = false;
+    for (int i = 0; i < count; ++i) {
+        auto* bytes = buffer + 3*i;
+        if (pack_one(input[i], bytes)) continue;
+        if (found || !(input[i] >= -2. && input[i] <= maximum)) return false;
+        found = true;
+        value = input[i];
+        // Ordinary magnitudes are strictly below 2^23, so this code is free.
+        bytes[0] = bytes[1] = 0;
+        bytes[2] = 0x80;
+    }
+    return found;
 }
 
 void expand_grid(const unsigned char* buffer, double* output, int count, bool use24) {

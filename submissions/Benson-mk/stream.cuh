@@ -92,7 +92,7 @@ void local_exposure(const double* grid, const int64_t* coords, unsigned char* ex
 // even when the global mean looks safe. Check a 5 by 6 neighborhood
 // per particle once all bands of the fresh input have been uploaded.
 __global__ void check_background(const float* grid, const int64_t* coords, int count,
-                                 int h, int w, bool use24, int* invalid) {
+                                 int h, int w, bool use24, int* invalid, double exception) {
     int i = (blockIdx.x * blockDim.x + threadIdx.x) / warp;
     if (i >= count) return;
     int lane = threadIdx.x % warp;
@@ -106,7 +106,7 @@ __global__ void check_background(const float* grid, const int64_t* coords, int c
         if (x >= w) x -= w;
         int cell = y * w + x;
         if (use24) {
-            value = float(read_grid(reinterpret_cast<const unsigned char*>(grid), cell));
+            value = float(read_grid(reinterpret_cast<const unsigned char*>(grid), cell, exception));
         } else {
             value = grid[cell];
         }

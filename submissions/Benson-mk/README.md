@@ -1,17 +1,16 @@
 # Benson-mk — LegacyFlow
 
-**Post-deadline v26 checkpoint.** The full solver passed 10,647
-checked V100 calls. On a repeated-query recovery input with N=1,024,
-D=128 and 15,360 nonzero coefficients, v26 took 0.2800 ms versus
-7.0756 ms for v25. Fresh synthetic Broad measured 11.8344 ms versus
-11.7975 ms. The official **11.700083 ms** belongs to `c356a3f`.
-[Measurements, accuracy and trade-offs](REVIEW.md#v26-ordered-fp64-attention-for-repeated-rows)
+**Post-deadline v27 checkpoint.** All 6,052 checked V100 calls passed.
+For one final grid value of 2.01 the square solve took 4.8761 ms versus
+24.4760 ms for v26. Ordinary synthetic Broad measured 11.6179 ms versus
+11.7308 ms. The official **11.700083 ms** belongs to `c356a3f`.
+[Measurements, accuracy and trade-offs](REVIEW.md#v27-single-cell-field-recovery)
 
 The correction window ended at 00:00 HKT on 29 December 2026.
 This research update follows that cutoff. Organizer acceptance and
 regrading are unconfirmed.
 The public evaluator passed all four cases on a 150 W V100 PCIe ×16.
-The public benchmark medians were **0.71 ms** over 3 trials and **0.72 ms** over 5 trials.
+The public benchmark medians were **0.81 ms** over 3 trials and **0.70 ms** over 5 trials.
 [Original pooling correction](REVIEW.md#fp64-pooling-correction) ·
 [Checkpoint history and trade-offs](REVIEW.md)
 
@@ -58,7 +57,9 @@ Python entry point uses `ctypes` and returns two FP64 NumPy arrays.
 - **Transfers** overlap CPU packing, GPU computation and downloads.
   One CPU worker packs 128 or 256 feature rows per slot in signed fixed
   point. Large fields use 24-bit values. The grid ring can reuse two
-  slots on either local or alternate staging memory. Output buffers
+  slots on either local or alternate staging memory. A single eligible
+  out-of-range value can use a reserved code with its original FP64
+  value passed separately. Additional exceptions trigger a retry. Output buffers
   share a 256 MiB budget across idle entries and retained arrays.
   Measured link bandwidth guides the choice between packed grid output
   and direct FP64 downloads. The solver synchronizes before returning.

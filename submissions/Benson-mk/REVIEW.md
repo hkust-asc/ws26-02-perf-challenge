@@ -4,7 +4,7 @@
 
 The original v20 experiments predated the discovery of the bounded pooling failures. The v22 integration retains v21's compensated summation and adds the protections for large streamed workloads. The research commit IDs below identify the archived builds. Each published checkpoint uses the same seven build inputs as its corresponding archive.
 
-On an additional ordinary synthetic Broad warmup with 10,240 particles and 128 features, v21 reached **100.452%** of grid tolerance and v26 used **22.464%**. The first historical comparison stopped at that failure. A scalar-order FP64 calculation and a separate NumPy calculation agreed with the stored target to within 0.000006% of tolerance. This case exceeds the student counterexample bounds. It is separate from the timed v26 validation below.
+The first post-deadline push reached PR #10 at 01:01:36 HKT on 29 December 2026, through v26 (`b2f08d6`). The additional Broad warmup failure on v19 and v21 is reproduced in the [v27 comparison](#additional-broad-regression). Both v26 and v27 passed the six independent replays.
 
 [v19 experiments](#v19-experiments) ·
 [v18 experiments](#v18-experiments) · [v17 experiments](#v17-experiments) ·
@@ -12,6 +12,109 @@ On an additional ordinary synthetic Broad warmup with 10,240 particles and 128 f
 [v15 experiments](#v15-experiments) ·
 [v14 experiments](#v14-experiments) · [v13 measurements](#matched-measurements) ·
 [Public timing variability](#public-timing-variability) · [v12 implementation](#v12-implementation-details)
+
+## v27 single-cell field recovery
+
+When a single final cell was 2.01, the Broad square solve fell from **24.4760 to 4.8761 ms** (80.08% less time) and the hotspot from **17.1402 to 3.3365 ms** (80.53%) against v26 (`652e017`). Across the 18 eligible cases the median reduction was **78.67%**, with individual savings from 74.96% to 80.53%. Ordinary synthetic Broad measured **11.6179 ms** versus 11.7308 for v26, 0.96% lower. The submitted correction `c356a3f` received 11.700083 ms in the December 28 official grading.
+
+### Method and limits
+
+The producer rejects ordinary digits with absolute magnitude at least 2²³. That leaves the signed minimum code `0x800000` free. If a recycled grid slot fails conversion, the producer rescans that slot once, writes the reserved code for a single eligible exception and publishes the original FP64 value before releasing the slot. The CUDA caller passes that value to the grid, periodic halo, local site and cancellation-check readers. Each solve starts with an empty exception state.
+
+The eligible range is [−2, 4] on the ordinary path and [−2, 2.03125] with streamed attention. More exceptions, nonfinite values, other rounding modes in the recovery helper, unavailable parallel packing and larger excursions retain full-precision recovery. The change costs an extra decode condition, per-invocation state, kernel arguments and a bounded scalar rescan on failure. All existing precision and cancellation checks continue to apply. Exact transmission of the exceptional value still feeds the usual mixed-precision evolution.
+
+### Verification
+
+- **6,052 ratio-checked full V100 solves passed**, counting warmups and repeats. The peak used **65.0644%** of the limit 1e−6 + 1e−5 × |reference|, tested independently for every field value and particle energy. Direct simulator verification, public evaluation and diagnostic probes are separate.
+- Job 7010 ran the clean public build with three and five trials. The four public cases passed on each run. Public benchmark medians were 0.81 ms over 3 trials (0.7–0.84 ms) and 0.7 ms over 5 trials (0.69–0.89 ms). The last rebuild was used for the numerical checks, disassembly and timing. Job 7013 checked the separate clean copy on the original d88 input through the unchanged evaluator.
+- The 3,926 validation calls include the 193 legal cancellation examples, 1,383 prior legal cases, 263 extended replays, sparse and dense metrics, support and projection tests, repeated queries, full fields, held views and reentry. New coverage includes 96 sparse-query cases, 6 original-simulator references and two worker budgets for each of 96 guard fields and 160 range cases. Near-zero cells, duplicate sites, slot edges, negative strides, a second failure after an earlier upload and short final chunks are included.
+- The diagnostic build in job 7007 confirmed all 64 routes. With four allowed workers, 18 used the marker, 10 took full recovery and 4 used ordinary digits. Under a one-worker limit, 28 used full recovery and 4 used ordinary digits.
+
+### Additional Broad regression
+
+The original comparison in job 7017 stopped when the submitted v21 solver failed the wide warmup at offset 76,000. Its worst field value used 100.451934% of tolerance. This is a regular generated input with 10,240 particles and 128 features. It exceeds the student counterexample bounds. A scalar-order CPU implementation agreed with the stored FP64 reference to within 0.000006% of tolerance. The comparison restarted with both original seed groups in job 7032. Every historical failure was recorded. Its benchmark times remain diagnostic. The timed rounds use distinct inputs.
+
+At zero-based cell (349, 510), the v21 result was 0.00370107554607 versus 0.00370003385913. In a separate FP64 field replay, using only the measured energies consumed 93.798% of tolerance there. Rounding just the input grid consumed 6.404%. Using both consumed 100.202%. Particle 1480 deposited at (349, 511) and accounted for nearly all the energy contribution in the replay. This interaction was already resolved by v26 on this input. The ordinary grid never needed a v27 exception.
+
+The independent replays used the same saved input in two fresh process orders with three calls each. Fractions below use the CPU scalar-order reference. The v27 call count includes its six replays.
+
+| Version | Failures in six | Peak tolerance used |
+|---|---:|---:|
+| v19 | 6 | 100.45194% |
+| v21 | 6 | 100.45194% |
+| v26 | 0 | 22.46398% |
+| v27 | 0 | 22.46398% |
+
+### Full timing including transfers
+
+Jobs 7015 and 7032 used a 150 W V100 PCIe ×16, four vCPUs and 8 GiB. Memory was bound to node 0 with CPU places 0, 4, 1, 5. Each interpreter warmed three workloads, then measured three totals of three fresh-input calls including transfers, retries and synchronization. Four independent seed groups ran in both launch orders. The table shows medians of process medians and interquartile ranges. Positive savings denote shorter calls. Intervals use 5,000 resamples of entire seed groups and have limited precision with four groups.
+
+The labels `precise34`, `comp21` and `v19` refer to the parent checkpoint, the submitted correction and the prior best submission. Retention 1 holds the warmup results. Retention 2 keeps the latest output of each workload. The unlabelled rows use the ordinary output lifetime.
+
+| Baseline | Synthetic suite | Pairs | Control ms (IQR) | Candidate ms (IQR) | Time saved | Wins | 95% interval, saved time |
+|---|---|---:|---:|---:|---:|---:|---:|
+| precise34 | Broad | 8 | 11.7308 (0.3336) | 11.6179 (0.2516) | +0.96% | 4 | -3.87% to +2.43% |
+| precise34 | Irregular | 8 | 13.4746 (0.1770) | 13.5088 (0.1231) | -0.25% | 2 | -1.16% to +0.33% |
+| precise34 | Primary | 8 | 9.7212 (0.1162) | 9.7271 (0.1859) | -0.06% | 4 | -0.90% to +0.81% |
+| precise34 | Stretch | 8 | 15.6407 (0.1667) | 15.6296 (0.1884) | +0.07% | 3 | -0.92% to +0.82% |
+| precise34 | Varied | 8 | 12.3060 (0.1227) | 12.4035 (0.2094) | -0.79% | 3 | -1.27% to +0.23% |
+| precise34 | Broad (retain 1) | 8 | 11.7546 (0.1535) | 11.6600 (0.2278) | +0.81% | 6 | -0.02% to +1.55% |
+| precise34 | Broad (retain 2) | 8 | 11.5897 (0.2991) | 11.7252 (0.2754) | -1.17% | 4 | -1.66% to +0.29% |
+| comp21 | Broad | 8 | 11.3600 (0.2917) | 11.6285 (0.1093) | -2.36% | 1 | -3.98% to -0.85% |
+| comp21 | Irregular | 8 | 13.0471 (0.2134) | 13.4361 (0.1098) | -2.98% | 0 | -3.79% to -2.19% |
+| comp21 | Primary | 8 | 9.4347 (0.0681) | 9.8139 (0.0689) | -4.02% | 0 | -4.29% to -3.27% |
+| v19 | Broad | 8 | 11.5667 (0.1931) | 11.6174 (0.1941) | -0.44% | 3 | -2.53% to +1.16% |
+| v19 | Irregular | 8 | 13.0950 (0.1396) | 13.5257 (0.2097) | -3.29% | 0 | -4.25% to -2.11% |
+| v19 | Primary | 8 | 9.4903 (0.1545) | 9.7292 (0.1199) | -2.52% | 2 | -3.01% to -1.30% |
+
+| Broad control | Retain | Time saved with control first | Time saved with candidate first |
+|---|---|---:|---:|
+| precise34 | 0 | +0.47% | +0.59% |
+| precise34 | 1 | +0.42% | +0.94% |
+| precise34 | 2 | -0.03% | -1.85% |
+| comp21 | 0 | -2.68% | -1.90% |
+| v19 | 0 | +0.04% | -0.89% |
+
+In the separate same-process alternation, v27 won 18 of 36 Broad rounds. It measured 11.7383 ms (IQR 0.2605) in first position and 11.3419 ms (IQR 0.3619) in second. In fresh processes the Broad median was 2.36% higher than the submitted correction and 0.44% higher than v19. The three ordinary workloads have no exceptional values.
+
+### Individual recovery timings
+
+Each of four fresh processes per solver warmed every control, then timed three calls. Launch order alternated. Values are per-case medians of process medians. The same four underlying workloads isolate the value and position. The 10 cases retaining a full retry had median time savings of -0.07%, ranging from -1.09% to +0.43%. The four in-range controls had median savings of -0.23%. The route column records the prediction checked in the separate probe.
+
+| Workload and excursion | Expected route | Control ms (IQR) | Candidate ms (IQR) | Time saved | Peak error (% of tolerance) |
+|---|---|---:|---:|---:|---:|
+| dense control | ordinary | 3.3815 (0.0222) | 3.4073 (0.0429) | -0.76% | 12.0633% |
+| dense first | marked | 16.0599 (0.1560) | 3.4972 (0.0537) | +78.22% | 12.0633% |
+| dense inside | marked | 16.6516 (0.0803) | 3.4499 (0.0222) | +79.28% | 12.0633% |
+| dense last | marked | 17.4339 (0.0354) | 3.4973 (0.2418) | +79.94% | 12.0633% |
+| dense lower | marked | 16.6175 (0.1378) | 3.5580 (0.0928) | +78.59% | 12.0633% |
+| dense many | full | 16.1149 (0.2272) | 16.0450 (0.0403) | +0.43% | 0.0000% |
+| dense negative | full | 17.5265 (0.1654) | 17.5340 (0.2165) | -0.04% | 0.0000% |
+| dense upper | full | 17.4648 (0.0704) | 17.6550 (0.2737) | -1.09% | 0.0000% |
+| field control | ordinary | 4.8630 (0.0386) | 4.8213 (0.0380) | +0.86% | 11.5049% |
+| field first | marked | 20.4480 (0.0456) | 4.9144 (0.1272) | +75.97% | 11.5049% |
+| field inside | marked | 22.4410 (0.2328) | 4.8983 (0.0405) | +78.17% | 11.5049% |
+| field last | marked | 24.4760 (0.1236) | 4.8761 (0.1344) | +80.08% | 11.5049% |
+| field lower | marked | 22.3381 (0.0978) | 4.9120 (0.0334) | +78.01% | 11.5049% |
+| field many | full | 20.5303 (0.2624) | 20.4871 (0.0470) | +0.21% | 0.0000% |
+| field negative | full | 24.5169 (0.1840) | 24.7060 (0.3381) | -0.77% | 0.0000% |
+| field upper | marked | 24.4960 (0.0284) | 4.8551 (0.0685) | +80.18% | 11.5049% |
+| gather control | ordinary | 3.3708 (0.0461) | 3.3707 (0.0088) | +0.00% | 14.0963% |
+| gather first | marked | 15.3797 (0.0604) | 3.3926 (0.0243) | +77.94% | 14.0963% |
+| gather inside | marked | 15.9570 (0.0365) | 3.3893 (0.0144) | +78.76% | 14.0963% |
+| gather last | marked | 17.1402 (0.0269) | 3.3365 (0.0145) | +80.53% | 14.0963% |
+| gather lower | marked | 15.9667 (0.0697) | 3.3935 (0.0715) | +78.75% | 14.0963% |
+| gather many | full | 15.4141 (0.1373) | 15.4290 (0.2294) | -0.10% | 0.0000% |
+| gather negative | full | 17.2479 (0.0183) | 17.2726 (0.0886) | -0.14% | 0.0000% |
+| gather upper | full | 17.1040 (0.1502) | 17.1601 (0.1065) | -0.33% | 0.0000% |
+| slab control | ordinary | 5.2612 (0.0241) | 5.2850 (0.0489) | -0.45% | 12.9300% |
+| slab first | marked | 21.2409 (0.1361) | 5.3196 (0.0575) | +74.96% | 12.9300% |
+| slab inside | marked | 23.4139 (0.0640) | 5.2656 (0.0114) | +77.51% | 12.9300% |
+| slab last | marked | 25.4274 (0.2438) | 5.2814 (0.0110) | +79.23% | 12.9300% |
+| slab lower | marked | 23.5777 (0.0950) | 5.2856 (0.0256) | +77.58% | 12.9300% |
+| slab many | full | 21.3102 (0.2411) | 21.3023 (0.1689) | +0.04% | 0.0000% |
+| slab negative | full | 25.4036 (0.1485) | 25.3541 (0.0204) | +0.19% | 0.0000% |
+| slab upper | marked | 25.3221 (0.0922) | 5.2898 (0.0433) | +79.11% | 12.9300% |
 
 ## v26 ordered FP64 attention for repeated rows
 

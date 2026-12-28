@@ -12,6 +12,9 @@ constexpr int input_scale = 1 << 22;
 // remaining bounds prefetch across subsequent slices in the same input.
 bool pack_grid(const double* input, unsigned char* buffer, int count, bool use24,
                bool cached = false, int remaining = 0);
+// On a rejected ring slot, allow one exact value in a reserved signed word.
+bool pack_exception(const double* input, unsigned char* buffer, int count,
+                    double maximum, double& value);
 void expand_grid(const unsigned char* buffer, double* output, int count, bool use24);
 
 // Signed fixed point with half-unit error at most 2^-29.

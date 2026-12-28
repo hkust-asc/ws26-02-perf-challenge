@@ -876,9 +876,10 @@ struct TensorTile {
 };
 
 // The band, local patch and cancellation kernels decode identical 24-bit values.
-__device__ __forceinline__ double read_grid(const unsigned char* input, int j) {
+__device__ __forceinline__ double read_grid(const unsigned char* input, int j, double exception) {
     const auto* bytes = input + 3*j;
     int bits = bytes[0] | (bytes[1] << 8) | (bytes[2] << 16);
+    if (bits == 0x800000) return exception;
     return double((bits ^ 0x800000) - 0x800000) / input_scale;
 }
 
@@ -1503,7 +1504,7 @@ __host__ __device__ int sweep_stride(int width) { return (width + 3) / 4 * 4; }
 // begin once the first band and its halos arrive. Only late bands wrap.
 template<class T>
 __global__ void seed_band(const float* input, const double* deposits, T* temp, int start, int length,
-                          int cells, bool use24, int* invalid = nullptr, int width = 0) {
+                          int cells, bool use24, double exception, int* invalid = nullptr, int width = 0) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= length) return;
     int j = start + i;
@@ -1514,7 +1515,7 @@ __global__ void seed_band(const float* input, const double* deposits, T* temp, i
         if (pad) i += i / width * pad;
     }
     if (use24) {
-        double value = read_grid(reinterpret_cast<const unsigned char*>(input), j);
+        double value = read_grid(reinterpret_cast<const unsigned char*>(input), j, exception);
         temp[i] = value + (deposits ? deposits[j] : 0.);
     } else {
         temp[i] = input[j] + deposits[j];
@@ -1968,6 +1969,8 @@ struct UploadPacker {
     alignas(64) std::atomic<int> available;
     const int slots;
     const int window;
+    // Published once by the producer before it releases the marked slot.
+    std::atomic<double> exception{0.};
     std::atomic<bool> stop{false};
 
     explicit UploadPacker(int size, int count = Workspace::upload_slots)
@@ -2057,7 +2060,15 @@ Failure team_run(const double* grid, unsigned char* buffer, int cells,
                 });
             }
             field.pack(cells, [&](int src, int dst, int size) {
-                return pack_grid(grid + src, buffer + 3*dst, size, true, recycle, cells - src);
+                auto* slot = buffer + 3*dst;
+                if (pack_grid(grid + src, slot, size, true, recycle, cells - src)) return true;
+                if (!recycle || field.exception.load(std::memory_order_relaxed) != 0.) return false;
+                // Keep the tighter bound when the solver can use local patches.
+                double value = 0.;
+                if (!pack_exception(grid + src, slot, size, words ? 2.03125 : 4., value))
+                    return false;
+                field.exception.store(value, std::memory_order_relaxed);
+                return true;
             });
         }
     }
@@ -2152,7 +2163,7 @@ constexpr int bands_before_selection = 2;
 constexpr int background_ends[] = {22, 49, 74};
 
 __global__ void local_seeds(const unsigned char* input, const double* deposits, float* region,
-                            int h, int w, HotRegions sites, int* invalid) {
+                            int h, int w, HotRegions sites, int* invalid, double exception) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= sites.count * region_size) return;
     int pos = sites.cells[i / region_size];
@@ -2165,7 +2176,7 @@ __global__ void local_seeds(const unsigned char* input, const double* deposits, 
     int j = row * w + col;
     double add = deposits[j];
     if (!(add <= 0x1p20)) atomicOr(invalid, grid_error);
-    region[i] = read_grid(input, j) + add;
+    region[i] = read_grid(input, j, exception) + add;
 }
 
 __global__ void gather_sites(const float* region, float* inner, int count) {
@@ -2177,9 +2188,9 @@ __global__ void gather_sites(const float* region, float* inner, int count) {
 }
 
 float* evolve_sites(cudaStream_t stream, const unsigned char* grid, float* data, const double* deposits,
-                    int h, int w, int steps, float dt, HotRegions sites, int* invalid) {
+                    int h, int w, int steps, float dt, HotRegions sites, int* invalid, double exception) {
     int length = sites.count * region_size;
-    local_seeds<<<(length + 255) / 256, 256, 0, stream>>>(grid, deposits, data, h, w, sites, invalid);
+    local_seeds<<<(length + 255) / 256, 256, 0, stream>>>(grid, deposits, data, h, w, sites, invalid, exception);
     float* next = data + length;
     // The full tile height includes two strips of 48 output rows.
     dim3 blocks(1, sites.count * 2);
@@ -2336,19 +2347,22 @@ Failure evolve_bands(Workspace& ws, const double* input, double* output, const d
             uploaded = finish;
         }
 
+        // Each read follows the producer's release of all cells in this band.
+        // Include each periodic copy and the independent final patch seeds.
+        double exception = packer ? packer->exception.load(std::memory_order_relaxed) : 0.;
         if (local && band == bands - 1) {
             auto* data = reinterpret_cast<float*>((uintptr_t(device_output) + 15) & ~uintptr_t(15));
             // The final upload and the completion event for selection
             // protect the reads of both the input field and deposits.
             check(cudaStreamWaitEvent(ws.upload, ws.finished[0]));
             inner = evolve_sites(ws.upload, device_input, data, deposits, h, w, steps,
-                                 float(dt), sites, overflow);
+                                 float(dt), sites, overflow, exception);
             check(cudaEventRecord(ws.uploaded, ws.upload));
         }
         if (check_sites && band == bands - 1) {
             auto* retry = reinterpret_cast<int*>(grid + 2 * cells);
             check_background<<<(check_sites + 7) / 8, 256, 0, ws.compute>>>(
-                grid, coords, check_sites, h, w, use24, retry);
+                grid, coords, check_sites, h, w, use24, retry, exception);
         }
 
         // Each sweep seeds both halos from the uploaded grid. With the
@@ -2369,7 +2383,7 @@ Failure evolve_bands(Workspace& ws, const double* input, double* output, const d
             auto* other = initial + stride;
             seed_band<<<(length + threads - 1) / threads, threads, 0, ws.compute>>>(
                 grid, local ? nullptr : deposits, initial + start * sweep_stride(w), start * w, length, cells, use24,
-                overflow, w);
+                exception, overflow, w);
             advance_patches(ws, current, reinterpret_cast<double*>(other), row, rows + 2 * padding, w,
                             steps, dt, local);
             int shortened = local ? bounded_groups(steps) : compact_groups(steps, dt);
@@ -2377,7 +2391,7 @@ Failure evolve_bands(Workspace& ws, const double* input, double* output, const d
             final_cells = (groups % 2 ? other : initial) + (row + padding) * sweep_stride(w);
         } else {
             seed_band<<<(length + threads - 1) / threads, threads, 0, ws.compute>>>(
-                grid, deposits, current + start * w, start * w, length, cells, use24);
+                grid, deposits, current + start * w, start * w, length, cells, use24, exception);
             if (patches) {
                 advance_patches(ws, current, next, row, rows, w, steps, dt);
                 int groups = (steps - 1) / 4;
