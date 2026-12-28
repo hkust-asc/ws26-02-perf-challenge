@@ -351,9 +351,17 @@ __global__ void refine_pool(const unsigned long long* largest_norm2, double* wei
     total = block_reduce<false>(total);
     if (threadIdx.x == 0) denominators[blockIdx.x] = total;
     for (int b = threadIdx.x; b < d; b += threads) {
-        double value = 0;
-        for (int j = 0; j < n; ++j) value += row[j] * p[size_t(j)*d+b];
-        pooled[b] = value;
+        // Neumaier summation keeps small weighted terms when two large
+        // features cancel. Duplicate deposits can amplify the same loss.
+        double value = 0, correction = 0;
+        for (int j = 0; j < n; ++j) {
+            double term = __dmul_rn(row[j], p[size_t(j)*d+b]);
+            double next = value + term;
+            correction += fabs(value) >= fabs(term)
+                          ? (value - next) + term : (term - next) + value;
+            value = next;
+        }
+        pooled[b] = value + correction;
     }
 }
 

@@ -1,5 +1,21 @@
 # Benson-mk — LegacyFlow
 
+## FP64 pooling correction
+
+The scalar attention retry now uses Neumaier summation. It keeps small
+weighted terms that can otherwise disappear between large features of
+opposite sign. Repeated deposits can amplify that rounding error in a
+cell near zero. The correction passed all 193 targeted inputs within
+`HACK_BOUNDS`, including 87 that failed on v19, and all 1,383 earlier
+bounded cases. [Verification and timing](REVIEW.md#fp64-pooling-correction)
+
+On a 150 W Tesla V100 PCIe ×16, clean builds passed all four public
+cases. The five `public_bench` trials took 2.76, 4.36, 0.84, 0.77 and
+0.80 ms for a **0.84 ms** median. A separate three-trial run measured
+2.62, 2.70 and 0.70 ms for a **2.62 ms** median.
+
+## Earlier v19 results
+
 **v19 took 10.998256 ms on synthetic Broad** across 24 paired rounds
 on a 150 W V100 PCIe ×16. The v18 median in those rounds was 12.6098 ms.
 The two v19 runs measured 10.9768 and 11.0324 ms. In fresh processes the

@@ -1,8 +1,6 @@
 # LegacyFlow performance review
 
-**v19 is the current submission.** I compared it with v18 (`6bcf2c9`)
-using fresh inputs, including transfers and synchronization in each call.
-
+[FP64 pooling correction](#fp64-pooling-correction) ·
 [v19 experiments](#v19-experiments) ·
 [v18 experiments](#v18-experiments) · [v17 experiments](#v17-experiments) ·
 [v16 experiments](#v16-experiments) ·
@@ -10,7 +8,63 @@ using fresh inputs, including transfers and synchronization in each call.
 [v14 experiments](#v14-experiments) · [v13 measurements](#matched-measurements) ·
 [Public timing variability](#public-timing-variability) · [v12 implementation](#v12-implementation-details)
 
+## FP64 pooling correction
+
+The original `eval.py --verify-hack` accepted a bounded input and
+reported an accuracy failure on v19 (`3643fff`). The reference cell was
+about `9.00e-12`. Repeated deposits accumulated an absolute error of
+`1.071e-6` against a tolerance of approximately `1e-6`. A clean build
+with compensated summation passed the same verifier on the same input
+with maximum absolute error `5.02e-7`. Both verifier runs used a
+V100 PCIe ×4. The timing and regression runs below used PCIe ×16.
+
+The reference normalizes weights before pooling. In the FP64 retry,
+v19 accumulated unnormalized products and divided at the end. Small
+terms between large contributions of opposite sign can round away.
+Reproducing the reference's normalization and addition order on the
+GPU still failed 15 of 145 probes. A trace showed a one-ulp difference
+between CPU and GPU exponentials at the same shifted score.
+
+The correction uses a Neumaier residual in `refine_pool` to retain
+low-order terms, including when the next term exceeds the running sum.
+Each product rounds separately. The extra arithmetic costs time on
+sensitive rows. Across 12 warmed calls per solver in four fresh process
+pairs, the failing input's median rose from 80.7530 to 80.9376 ms.
+Interquartile ranges were 0.0290 and 0.0341 ms. Each solver ran first
+in two pairs.
+
+| V100 PCIe ×16 checks | Inputs | v19 failures | Corrected failures | Peak corrected tolerance use |
+|---|---:|---:|---:|---:|
+| Coherent deposits | 48 | 27 | 0 | 64.55% |
+| Rounding boundaries and integration | 97 | 37 | 0 | 65.12% |
+| Held-out shapes, steps and signs | 48 | 23 | 0 | 62.67% |
+| Earlier bounded cases | 1,383 | 0 | 0 | 12.31% |
+
+I checked both outputs against FP64 references in simulator order.
+The 193 new cases also agreed bit for bit between a complete scalar
+calculation and an independent Python calculation that exploits
+identical query scores. These targeted inputs measure the failure
+mechanism. Their failure rate depends on how they were selected.
+
+On synthetic Broad, eight matched pairs of fresh processes measured
+11.6171 ms for v19 and 11.4417 ms for the correction. The interquartile
+ranges were 0.3019 and 0.2273 ms. Each process warmed all three workloads
+and timed three rounds with fresh inputs. Each of four seed groups ran
+in both launch orders. The correction won six pairs. When I alternated
+the solvers in one process, each won 18 of 36 rounds. The difference
+on Broad is small relative to run-to-run variation.
+
+The correction passed 862 additional stress calls, using at most
+76.25% of tolerance. A separate set of 263 adversarial inputs beyond
+`HACK_BOUNDS` exercises streamed attention. Both versions failed the
+same 123 inputs there. These large inputs remain an accuracy limitation.
+
 ## v19 experiments
+
+The Dec 26 16:11 UTC leaderboard recorded **11.693195 ms, rank 2**
+for v19. The official time fell 10.22% from v18's 13.024944 ms.
+The measurements below include transfers and synchronization.
+[Official leaderboard](https://hkust-asc.github.io/ws26-02-perf-challenge/)
 
 ### Three-workload checkpoint
 
