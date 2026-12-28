@@ -54,11 +54,45 @@ bool mixed_background(const double* grid, size_t cells) {
     return sum > -0.15 * (8 * samples) && square <= .25 * 64 * samples;
 }
 
+// Estimate nearby negative background while preparing streamed
+// features. Use extra FP64 terms where a diffused deposit may cancel it.
+void local_exposure(const double* grid, const int64_t* coords, unsigned char* exposure,
+                    int count, int h, int w, double center) {
+    double side = .25 * (1. - center);
+    for (int i = 0; i < count; ++i) {
+        if (i + 8 < count) {
+            int r = int(coords[2*i + 16]);
+            int c = int(coords[2*i + 17]);
+            __builtin_prefetch(grid + r*w + c, 0, 1);
+            if (r > 0) __builtin_prefetch(grid + (r-1)*w + c, 0, 1);
+            if (r + 1 < h) __builtin_prefetch(grid + (r+1)*w + c, 0, 1);
+        }
+        int y = int(coords[2*i]);
+        int x = int(coords[2*i+1]);
+        if (x == 0 || y == 0 || x + 1 == w || y + 1 == h) {
+            exposure[i] = 6;
+            continue;
+        }
+        const double* b = grid + y*w + x - 1;
+        const double* a = b - w;
+        const double* c = b + w;
+        double cardinals = b[0] + b[2] + a[1] + c[1];
+        double low = center * b[1] + side * cardinals;
+        low = std::min(low, center * a[1] + side * (a[0] + a[2] + b[1]));
+        low = std::min(low, center * c[1] + side * (c[0] + c[2] + b[1]));
+        low = std::min(low, center * b[0] + side * (a[0] + c[0] + b[1]));
+        low = std::min(low, center * b[2] + side * (a[2] + c[2] + b[1]));
+        double average = .25 * cardinals;
+        low = std::min(low, average);
+        exposure[i] = low < -1.07 ? 6 : (low < -.8 ? 4 : (low < -.62 ? 2 : 0));
+    }
+}
+
 // A pocket of negative values near a deposit can cause cancellation
 // even when the global mean looks safe. Check a 5 by 6 neighborhood
 // per particle once all bands of the fresh input have been uploaded.
 __global__ void check_background(const float* grid, const int64_t* coords, int count,
-                                 int h, int w, bool use24, int triplets, int* invalid) {
+                                 int h, int w, bool use24, int* invalid) {
     int i = (blockIdx.x * blockDim.x + threadIdx.x) / warp;
     if (i >= count) return;
     int lane = threadIdx.x % warp;
@@ -72,13 +106,13 @@ __global__ void check_background(const float* grid, const int64_t* coords, int c
         if (x >= w) x -= w;
         int cell = y * w + x;
         if (use24) {
-            value = float(read_grid(reinterpret_cast<const unsigned char*>(grid), cell, triplets));
+            value = float(read_grid(reinterpret_cast<const unsigned char*>(grid), cell));
         } else {
             value = grid[cell];
         }
     }
     for (int k = 16; k > 0; k >>= 1) value += __shfl_down_sync(0xffffffff, value, k);
-    if (!lane && value < -.82f * 30.f) atomicExch(invalid, 1);
+    if (!lane && value < -.82f * 30.f) atomicOr(invalid, attention_error);
 }
 
 // Use the smaller refinement margin only when every occupied site
@@ -153,6 +187,7 @@ constexpr int v100_sms = 80;
 constexpr float pilot_ratio = 3.35f / 2.95f;
 
 struct PairData {
+    const unsigned char* exposure;
     bool concentrated;
     float* norms;  // Reused for the first segment's peak after sorting.
     float* secondary;
@@ -289,11 +324,11 @@ __global__ void prepare_pairs(const double* __restrict__ p, const double* __rest
             unsigned hi = signs >> (32 - direction_bits);
             unsigned a = atomicAdd(histogram + lo, 1u);
             unsigned b = atomicAdd(histogram + direction_bins + hi, 1u);
-            if (a >= direction_limit - 1 || b >= direction_limit - 1) atomicExch(invalid, 1);
+            if (a >= direction_limit - 1 || b >= direction_limit - 1) atomicOr(invalid, attention_error);
         }
         if (row < length && !(p2 <= 256.f && q2 <= 130.f && max_key < 8.f && max_query <= 4.5f &&
                               max_key * max_key < .5f * p2 && max_query * max_query < .5f * q2))
-            atomicExch(invalid, 1);
+            atomicOr(invalid, attention_error);
     }
 }
 
@@ -363,8 +398,13 @@ __device__ __forceinline__ void stream_range(PairData data, int particles, int n
         float adjusted = gap - base[i] * (1.5f / 2.95f);
         if constexpr (dim <= 96)
             ceiling[i] = pilot[i] + (data.concentrated ? 0.f : base[i] * (0.2f / 2.95f));
-        float repeated = 9.45f - fminf(1.f, fmaxf(0.f, (base[i] - 12.f) * .25f));
-        margin[i] = data.concentrated ? repeated : fmaxf(11.2f, fminf(15.4f, adjusted - .35f));
+        float repeated = 11.45f - fminf(1.f, fmaxf(0.f, (base[i] - 12.f) * .25f));
+        float extra = data.exposure ? .5f * data.exposure[first_row + 2 * i] : 0.f;
+        // Reserve extra terms at exposed sites. Flat distributions
+        // incur the largest lists and keep a separate ceiling.
+        float guard = fmaxf(11.2f, adjusted - .35f);
+        float ceiling_bits = extra > 0.f ? 14.65f : 13.25f;
+        margin[i] = data.concentrated ? repeated : fminf(guard + extra, ceiling_bits);
     }
     constexpr int keep = prefetch ? vectors : 4;
     uint4 residual[keep];
@@ -522,7 +562,7 @@ __device__ __forceinline__ void stream_range(PairData data, int particles, int n
                 data.norms[row] = peak[i];
                 data.mass[row] = sum;
             }
-            if (row < particles && !(peak[i] < 86.f)) atomicExch(invalid, 1);
+            if (row < particles && !(peak[i] < 86.f)) atomicOr(invalid, attention_error);
         }
         #pragma unroll
         for (int f = 0; f < dim / 16; ++f) {
@@ -763,7 +803,7 @@ void finish_pairs(const int* __restrict__ p, const double* __restrict__ q,
         // and at least 40% of its mass in the refined entries.
         double value = norm / (total * total);
         if (!(total > 0. && light < .6 * total && value > 3. && value <= 256.)) {
-            atomicExch(invalid, 1);
+            atomicOr(invalid, attention_error);
             return;
         }
         energy[row] = value;

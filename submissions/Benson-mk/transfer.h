@@ -17,8 +17,4 @@ void expand_grid(const unsigned char* buffer, double* output, int count, bool us
 // Signed fixed point with half-unit error at most 2^-29.
 // The GPU rejects magnitudes of eight, including the overflow sentinel.
 constexpr int feature_scale = 1 << 28;
-void pack_features(const double* input, int* packed, int count, bool cached = false, int remaining = 0);
-
-// Two 21-bit codes and one 22-bit code per eight bytes for smooth fields.
-constexpr double triplet_scale = 682000.;
-bool pack_triplets(const double* input, unsigned char* buffer, int count, int remaining);
+bool pack_features(const double* input, int* packed, int count, bool cached = false, int remaining = 0);

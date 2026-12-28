@@ -1,33 +1,20 @@
 # Benson-mk — LegacyFlow
 
-## FP64 pooling correction
+**Post-deadline v22 checkpoint.** Compensated pooling and ordered sparse
+score evaluation on the v20 recovery line passed 4,587 checked calls on V100.
+On the targeted 128-feature cancellation case, full solve time went from
+214.5756 to 1.7071 ms (125.7×). Synthetic Broad measured 11.8121 ms versus
+11.6371 ms on the same integrated build before the sparse optimization.
+The official **11.700083 ms** belongs to the submitted correction `c356a3f`.
+[Measurements, accuracy and trade-offs](REVIEW.md#v22-integrated-recovery)
 
-The scalar attention retry now uses Neumaier summation. It keeps small
-weighted terms that can otherwise disappear between large features of
-opposite sign. Repeated deposits can amplify that rounding error in a
-cell near zero. The correction passed all 193 targeted inputs within
-`HACK_BOUNDS`, including 87 that failed on v19, and all 1,383 earlier
-bounded cases. [Verification and timing](REVIEW.md#fp64-pooling-correction)
-
-On a 150 W Tesla V100 PCIe ×16, clean builds passed all four public
-cases. The five `public_bench` trials took 2.76, 4.36, 0.84, 0.77 and
-0.80 ms for a **0.84 ms** median. A separate three-trial run measured
-2.62, 2.70 and 0.70 ms for a **2.62 ms** median.
-
-## Earlier v19 results
-
-**v19 took 10.998256 ms on synthetic Broad** across 24 paired rounds
-on a 150 W V100 PCIe ×16. The v18 median in those rounds was 12.6098 ms.
-The two v19 runs measured 10.9768 and 11.0324 ms. In fresh processes the
-median of six Broad results was 11.4401 ms. The official leaderboard
-uses a separate private suite.
-[Measurements, accuracy and trade-offs](REVIEW.md#v19-experiments)
-
-A clean v19 build passed all four public cases on a 150 W V100 PCIe ×4
-with four vCPUs and 8 GiB of host memory. The five `public_bench`
-trials after warmup took 2.95, 3.17, 1.06, 1.08 and 1.03 ms for a
-**1.08 ms** median. Both outputs met the elementwise tolerance
-`1e-6 + 1e-5 × abs(reference)`.
+The correction window ended at 00:00 HKT on 29 December 2026.
+This research update follows that cutoff. Organizer acceptance and
+regrading are unconfirmed.
+The public evaluator passed all four cases on a 150 W V100 PCIe ×16.
+The public benchmark medians were **0.87 ms** over 3 trials and **0.77 ms** over 5 trials.
+[Original pooling correction](REVIEW.md#fp64-pooling-correction) ·
+[Checkpoint history and trade-offs](REVIEW.md)
 
 ## How the solver works
 
@@ -45,11 +32,14 @@ Python entry point uses `ctypes` and returns two FP64 NumPy arrays.
   Weak peaks and long lists trigger dense evaluation of the row.
 - **Precision checks** cover feature range, key diversity, score range,
   refined weight, deposited energy and the grid near each deposit.
-  The margin for FP64 refinement adapts to particle count and estimated
-  score spread. Other inputs use split-product or FP64 attention.
-  Two direction histograms screen all streamed keys for repeated
-  features. A large bucket or a failed range check triggers a full
-  retry from the original arrays.
+  The FP64 refinement margin accounts for particle count, score spread
+  and cancellation near deposits. Direction histograms screen repeated
+  keys. An attention failure retries precise attention with separately
+  guarded diffusion. Grid or combined failures trigger full FP64 recovery
+  using the original arrays.
+- **Scalar recovery** accumulates sensitive rows with Neumaier correction.
+  Up to 256 nonzero metric entries can share one ordered list of FP64
+  query products across keys. Denser rows use the full scalar loop.
 - **Diffusion** uses eight-step FP32 sweeps on eligible fields. After
   an initial sequence of ordinary updates, smooth bands can use an
   eight-stage approximation to 16 updates. With many writes concentrated
@@ -59,11 +49,24 @@ Python entry point uses `ctypes` and returns two FP64 NumPy arrays.
   Each call uploads fresh inputs and computes every output.
 - **Transfers** overlap CPU packing, GPU computation and downloads.
   One CPU worker packs 128 or 256 feature rows per slot in signed fixed
-  point. Grid staging can use a second memory controller or recycle two
-  slots. Selected long or localized runs pack three grid values into
-  eight bytes and store any partial final group at 24 bits per value.
+  point. Large fields use 24-bit values. The grid ring can reuse two
+  slots on either local or alternate staging memory. Output buffers
+  share a 256 MiB budget across idle entries and retained arrays.
   Measured link bandwidth guides the choice between packed grid output
   and direct FP64 downloads. The solver synchronizes before returning.
+
+## Long FP64 trajectories
+
+The fallback can advance four steps per tile on fields with at least
+65,536 cells, 32 rows and 64 columns, subject to the launch limits. This
+path requires 32 to 512 steps, a positive time step of at most 0.25 and
+total simulated time at most 12. It uses two adjacent values per lane,
+switching to scalar loads for odd widths or a misaligned address. The
+centers in [−3, 3] use a degree-six rational approximation in the square
+of the value. Two FP64 residual corrections refine a reciprocal seed.
+Larger magnitudes and the final one to three steps use the original
+sine and hyperbolic tangent. Short trajectories use the original update
+throughout. [Accuracy and runtime](REVIEW.md)
 
 ## Earlier v12 public results
 

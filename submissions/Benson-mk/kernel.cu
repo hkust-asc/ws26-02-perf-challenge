@@ -184,6 +184,18 @@ struct Workspace {
     }
 };
 
+// Multiple GPU checks may fail on different streams. Preserve both bits so
+// a bad deposit or output always takes precedence over an attention retry.
+constexpr int attention_error = 1;
+constexpr int grid_error = 2;
+
+enum class Failure { none, attention, full_precision };
+
+Failure classify(int flags) {
+    if (!flags) return Failure::none;
+    return flags == attention_error ? Failure::attention : Failure::full_precision;
+}
+
 constexpr int threads = 256;
 constexpr int warp = 32;
 // With |score| <= 300 this also bounds unnormalized feature sums.
@@ -252,7 +264,7 @@ __global__ void check_scale(const double* p, int n, int d, double factor,
     norm2 = warp_reduce<false>(norm2);
     if (lane != 0) return;
     key_norms[row] = norm2;
-    if (range_error && norm2 > fast_norm2_limit) atomicExch(range_error, 1);
+    if (range_error && norm2 > fast_norm2_limit) atomicOr(range_error, grid_error);
     // Nonnegative doubles have the same ordering as their unsigned bit patterns.
     double bound = norm2 * sqrt(norm2) * factor;
     if (bound > limit)
@@ -326,6 +338,39 @@ __global__ void refine_pool(const unsigned long long* largest_norm2, double* wei
         if (slope*sqrt(max_norm2) < .05 && margin <= limit) return;
     }
 
+    // Reuse query times nonzero metric entries for every surviving key.
+    // Append in (a, b) order to preserve scalar rounding. With bounded
+    // features, omitted zero products can only change a zero sign.
+    // A dense or unsupported metric falls through to the original loop.
+    constexpr int capacity = 256;
+    __shared__ double factors[capacity];
+    __shared__ int columns[capacity];
+    __shared__ int length;
+    if (threadIdx.x < warp) {
+        int count = 0;
+        if (d <= 128 && max_norm2 <= fast_norm2_limit && isfinite(metric_norm2)) {
+            for (int first = 0; first < d*d; first += warp) {
+                int i = first + threadIdx.x;
+                double value = i < d*d ? m[i] : 0.;
+                unsigned mask = __ballot_sync(0xffffffff, value != 0.);
+                int size = __popc(mask);
+                if (count + size > capacity) {
+                    count = 0;
+                    break;
+                }
+                if (value != 0.) {
+                    unsigned lower = (1u << threadIdx.x) - 1u;
+                    int slot = count + __popc(mask & lower);
+                    columns[slot] = i % d;
+                    factors[slot] = __dmul_rn(query[i / d], value);
+                }
+                count += size;
+            }
+        }
+        if (threadIdx.x == 0) length = count;
+    }
+    __syncthreads();
+
     double largest = -INFINITY;
     for (int j = threadIdx.x; j < n; j += threads) {
         if (row[j] < cutoff) {
@@ -333,10 +378,18 @@ __global__ void refine_pool(const unsigned long long* largest_norm2, double* wei
             continue;
         }
         double acc = 0;
-        for (int a = 0; a < d; ++a) {
-            for (int b = 0; b < d; ++b) {
-                double term = __dmul_rn(query[a], m[a*d+b]);
-                acc = __dadd_rn(acc, __dmul_rn(term, p[size_t(j)*d+b]));
+        if (length) {
+            const double* key = p + size_t(j)*d;
+            for (int k = 0; k < length; ++k) {
+                double product = __dmul_rn(factors[k], key[columns[k]]);
+                acc = __dadd_rn(acc, product);
+            }
+        } else {
+            for (int a = 0; a < d; ++a) {
+                for (int b = 0; b < d; ++b) {
+                    double term = __dmul_rn(query[a], m[a*d+b]);
+                    acc = __dadd_rn(acc, __dmul_rn(term, p[size_t(j)*d+b]));
+                }
             }
         }
         row[j] = acc / sqrt(double(d));
@@ -723,7 +776,7 @@ __global__ void pack_tensor_rows(const double* matrix, uint2* digits, double* sc
             atomicMax(&bounds.state->residual,
                       static_cast<unsigned long long>(__double_as_longlong(residual)));
         }
-        if (!safe || middle2 > 16.) atomicExch(retry, 1);
+        if (!safe || middle2 > 16.) atomicOr(retry, attention_error);
         scales[row] = scale / 16.;
     }
     __syncthreads();
@@ -751,19 +804,9 @@ struct TensorTile {
     }
 };
 
-// All packed reads use this layout, including the repeated-site patches
-// and the cancellation check. The last incomplete group uses three bytes
-// per cell and starts 16 bytes earlier for every complete group.
-__device__ __forceinline__ double read_grid(const unsigned char* input, int j, int triplets) {
-    if (j < triplets) {
-        auto* in = reinterpret_cast<const unsigned*>(input) + 32 * (j / 48);
-        int k = j % 48;
-        int word;
-        if (k < 32) word = (int(in[k] >> 11) - 1048576) * 2;
-        else word = int((in[k-32] & 2047u) + ((in[k-16] & 2047u) << 11)) - 2097152;
-        return word * (0.5 / triplet_scale);
-    }
-    const auto* bytes = input + 3*j - triplets/3;
+// The band, local patch and cancellation kernels decode identical 24-bit values.
+__device__ __forceinline__ double read_grid(const unsigned char* input, int j) {
+    const auto* bytes = input + 3*j;
     int bits = bytes[0] | (bytes[1] << 8) | (bytes[2] << 16);
     return double((bits ^ 0x800000) - 0x800000) / input_scale;
 }
@@ -883,7 +926,7 @@ __global__ void tensor_weights(const uint2* __restrict__ queries, const uint2* _
             }
         }
     }
-    if (__any_sync(0xffffffff, unsafe) && lane == 0) atomicExch(retry, 1);
+    if (__any_sync(0xffffffff, unsafe) && lane == 0) atomicOr(retry, attention_error);
 }
 
 // Compute a 64 by 64 score tile. Each thread owns four rows and eight
@@ -962,7 +1005,7 @@ weighted_product(const double* __restrict__ queries, const double* __restrict__ 
             sum += __shfl_xor_sync(0xffffffff, sum, offset, 8);
         if (col == 0) atomicAdd(totals+target, sum);
     }
-    if (__any_sync(0xffffffff, retry) && threadIdx.x % warp == 0) atomicExch(overflow, 1);
+    if (__any_sync(0xffffffff, retry) && threadIdx.x % warp == 0) atomicOr(overflow, attention_error);
 }
 
 // Store unnormalized weights for GEMM. Normalize each pooled feature in deposit().
@@ -1128,7 +1171,7 @@ __global__ void deposit(const double* sums, const int64_t* coords, double* energ
                 // used to recalculate this row. A full list requests a retry.
                 unsigned slot = atomicAdd(&bounds.state->repair_count, 1u);
                 if (slot < bounds.repair_limit) bounds.repair_rows[slot] = row;
-                else atomicExch(retry, 1);
+                else atomicOr(retry, attention_error);
                 return;
             }
         }
@@ -1174,7 +1217,7 @@ __global__ void split_rows(const double* __restrict__ p, const double* __restric
         }
         score = warp_reduce<false>(score);
         if (!(fabs(score) <= 61.0)) {
-            if (lane == 0) atomicExch(retry, 1);
+            if (lane == 0) atomicOr(retry, attention_error);
             score = 0.0;
         }
         double weight = exp(score);
@@ -1228,7 +1271,7 @@ __global__ void finish_rows(const double* __restrict__ parts, const int64_t* coo
         // A small pooled vector can still need scalar-order refinement.
         double r2 = __longlong_as_double(bounds.state->norm2);
         if (!(r2*sqrt(r2)*factor <= fmax(budget.absolute, budget.proportional*sqrt(norm))))
-            atomicExch(retry, 1);
+            atomicOr(retry, attention_error);
         energy[row] = norm;
         if (grid) atomicAdd(grid + coords[2*row]*w + coords[2*row+1], norm);
     }
@@ -1238,6 +1281,102 @@ __global__ void finish_rows(const double* __restrict__ parts, const int64_t* coo
 __global__ void add_field(double* deposits, const double* input, int cells) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < cells) deposits[i] += input[i];
+}
+
+__device__ __forceinline__ double double_value(double center, double up, double down,
+                                               double left, double right, double dt) {
+    double lap = up + down + left + right - 4.0 * center;
+    if (fabs(center) <= 3.) {
+        // Interpolate (.05*sin(x) - .1*tanh(x)) / x in x squared.
+        // On this interval all denominator coefficients are positive.
+        double z = center * center;
+        double p = 0x1.08761010d0f3cp-32;
+        double q = 0x1.884f820098bb6p-34;
+        p = fma(z, p, -0x1.cad632f663747p-25);
+        q = fma(z, q, 0x1.aa97581718f69p-26);
+        p = fma(z, p, 0x1.b9bd4b6f2ab03p-19);
+        q = fma(z, q, 0x1.18060bd0c7dc0p-18);
+        p = fma(z, p, -0x1.94c33b1a7d86bp-16);
+        q = fma(z, q, 0x1.da6b478bafd06p-12);
+        p = fma(z, p, -0x1.4bd53aa823e09p-9);
+        q = fma(z, q, 0x1.c0f05d46ef6bdp-6);
+        p = fma(z, p, 0x1.86937aee31402p-10);
+        q = fma(z, q, 0x1.e17c7a65642ecp-2);
+        p = fma(z, p, -0x1.999999999999bp-5);
+        q = fma(z, q, 0x1.0000000000000p+0);
+        // On this interval q stays in [1, 7.82]. Use the hardware
+        // reciprocal as a seed and correct the residual twice in FP64.
+        float approx;
+        asm("rcp.approx.ftz.f32 %0,%1;" : "=f"(approx) : "f"(float(q)));
+        double inverse = approx;
+        inverse = fma(inverse, fma(-q, inverse, 1.), inverse);
+        inverse = fma(inverse, fma(-q, inverse, 1.), inverse);
+        return center + dt * (.2 * lap + center * (p * inverse));
+    }
+    double rhs = 0.2 * lap - 0.1 * tanh(center) + 0.05 * sin(center);
+    return center + dt * rhs;
+}
+
+// Advance a periodic rectangle in registers. Two adjacent cells
+// share each lane. The halo shrinks by one cell on each update.
+template<int rounds>
+__global__ __launch_bounds__(256, 3)
+void block_double(const double* __restrict__ input, double* __restrict__ output,
+                  int h, int w, double dt) {
+    constexpr int width = 64 - 2*rounds;
+    constexpr int height = 32 - 2*rounds;
+    int lane = threadIdx.x % 32;
+    int group = threadIdx.x / 32;
+    int x = int(blockIdx.x) * width + 2 * lane - rounds;
+    int y = int(blockIdx.y) * height + 4 * group - rounds;
+    int a = x < 0 ? x + w : (x >= w ? x - w : x);
+    int b = a + 1 == w ? 0 : a + 1;
+    // Both rows and the actual starting address must permit a vector access.
+    bool aligned = w % 2 == 0 && (uintptr_t(input) & 15) == 0 && (uintptr_t(output) & 15) == 0;
+    double2 field[4];
+    #pragma unroll
+    for (int j = 0; j < 4; ++j) {
+        int row = y + j;
+        row = row < 0 ? row + h : (row >= h ? row - h : row);
+        const double* line = input + row*w;
+        field[j] = aligned ? *reinterpret_cast<const double2*>(line + a)
+                              : make_double2(line[a], line[b]);
+    }
+
+    __shared__ double2 border[2][8][2][32];
+    #pragma unroll 1
+    for (int i = 0; i < rounds; ++i) {
+        auto& edges = border[i % 2];
+        edges[group][0][lane] = field[0];
+        edges[group][1][lane] = field[3];
+        __syncthreads();
+        double2 above = edges[max(0,group - 1)][1][lane];
+        double2 below = edges[min(7,group + 1)][0][lane];
+        #pragma unroll
+        for (int j = 0; j < 4; ++j) {
+            double2 center = field[j];
+            double2 down = j + 1 == 4 ? below : field[j+1];
+            double left = __shfl_up_sync(0xffffffff, center.y, 1);
+            double right = __shfl_down_sync(0xffffffff, center.x, 1);
+            field[j].x = double_value(center.x, above.x, down.x, left, center.y, dt);
+            field[j].y = double_value(center.y, above.y, down.y, center.x, right, dt);
+            above = center;
+        }
+    }
+
+    if (2*lane < rounds || 2*lane >= 64 - rounds || x >= w) return;
+    #pragma unroll
+    for (int j = 0; j < 4; ++j) {
+        int local = group * 4 + j;
+        if (local >= rounds && local < 32 - rounds && y + j < h) {
+            double* line = output + (y + j) * w;
+            if (aligned) *reinterpret_cast<double2*>(line + x) = field[j];
+            else {
+                line[x] = field[j].x;
+                if (x + 1 < w) line[x+1] = field[j].y;
+            }
+        }
+    }
 }
 
 __global__ void step_double(const double* __restrict__ in, double* __restrict__ out,
@@ -1260,6 +1399,17 @@ void evolve_double(cudaStream_t stream, const double* input, double* output,
     int cells = h * w;
     check(cudaMemcpyAsync(next, input, cells * sizeof(double), cudaMemcpyHostToDevice, stream));
     add_field<<<(cells+threads-1)/threads, threads, 0, stream>>>(grid, next, cells);
+    bool bounded = steps >= 32 && steps <= 512 && dt > 0. && dt <= .25 && steps * dt <= 12.;
+    constexpr int batch = 4;
+    constexpr int width = 64 - 2*batch, height = 32 - 2*batch;
+    if (bounded && h >= 32 && w >= 64 && h <= height * 65535 && cells >= 65536) {
+        dim3 tiles((w + width - 1) / width, (h + height - 1) / height);
+        while (steps >= batch) {
+            block_double<batch><<<tiles, threads, 0, stream>>>(grid, next, h, w, dt);
+            std::swap(grid, next);
+            steps -= batch;
+        }
+    }
     int blocks = (cells+threads-1)/threads;
     for (int t = 0; t < steps; ++t) {
         step_double<<<blocks, threads, 0, stream>>>(grid, next, cells, w, dt);
@@ -1276,18 +1426,18 @@ __host__ __device__ int sweep_stride(int width) { return (width + 3) / 4 * 4; }
 // begin once the first band and its halos arrive. Only late bands wrap.
 template<class T>
 __global__ void seed_band(const float* input, const double* deposits, T* temp, int start, int length,
-                          int cells, bool use24, int triplets, int* invalid = nullptr, int width = 0) {
+                          int cells, bool use24, int* invalid = nullptr, int width = 0) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= length) return;
     int j = start + i;
     if (j >= cells) j -= cells;
-    if (invalid && deposits && !(deposits[j] <= 0x1p20)) atomicExch(invalid, 1);
+    if (invalid && deposits && !(deposits[j] <= 0x1p20)) atomicOr(invalid, grid_error);
     if constexpr (std::is_same_v<T, float>) {
         int pad = sweep_stride(width) - width;
         if (pad) i += i / width * pad;
     }
     if (use24) {
-        double value = read_grid(reinterpret_cast<const unsigned char*>(input), j, triplets);
+        double value = read_grid(reinterpret_cast<const unsigned char*>(input), j);
         temp[i] = value + (deposits ? deposits[j] : 0.);
     } else {
         temp[i] = input[j] + deposits[j];
@@ -1303,7 +1453,7 @@ __device__ void write_cell(unsigned char* output, int i, double value, int* over
     }
     unsigned bits = __float_as_uint(float(value));
     int magnitude = int(bits & 0x7fffffffu);
-    if (magnitude >= compact_limit) atomicExch(overflow, 1);
+    if (magnitude >= compact_limit) atomicOr(overflow, grid_error);
     int shifted = (magnitude - compact_bias + 32) >> 6;
     unsigned code = min(int(compact_mask), max(0, shifted));
     code |= (bits >> 8) & compact_sign;
@@ -1417,12 +1567,12 @@ __global__ void step_patch(const double* __restrict__ in, double* __restrict__ o
 // fitted to the next 16 discrete updates on smooth bands. Recheck each
 // new input inside the graph and keep the original sweeps for hot bands.
 __constant__ float history_scale[8] = {
-    0.f, -0.495159675f, -0.870262802f, -0.312117747f,
-    -0.255078702f, -0.725936007f, -0.896429477f, -0.442251498f
+    0.0000000000e+00f, -4.4455788176e-01f, -7.3504198082e-01f, -3.3623292501e-01f,
+    -2.9363288218e-01f, -7.4735909734e-01f, -8.9592397236e-01f, -4.4824183277e-01f
 };
 __constant__ float increment_scale[8] = {
-    2.266030956f, 2.648674966f, 2.480118824f, 3.355830712f,
-    3.191768547f, 3.699990239f, 4.110040825f, 2.202200920f
+    1.7878449427e+00f, 2.0848199503e+00f, 2.9823056135e+00f, 3.5782280878e+00f,
+    3.0417343162e+00f, 4.1047233253e+00f, 4.5511417708e+00f, 2.1193747545e+00f
 };
 
 int compact_groups(int steps, double dt) {
@@ -1439,7 +1589,7 @@ __global__ void check_smooth_band(const float* field, int rows, int width, int* 
         float lap = field[i < pitch ? i : i - pitch] + field[i + pitch < rows * pitch ? i + pitch : i]
                   + field[x == 0 ? i + width - 1 : i - 1] + field[x + 1 == width ? i - width + 1 : i + 1]
                   - 4.f * center;
-        outside = !(fabsf(center) <= 10.5f && fabsf(lap) <= 15.f);
+        outside = !(fabsf(center) <= 14.f && fabsf(lap) <= 22.f);
     }
     if (__syncthreads_or(outside) && !threadIdx.x) atomicExch(hot, 1);
 }
@@ -1736,13 +1886,11 @@ void advance(cudaStream_t stream, const double* in, Result* out, int rows, int w
 struct UploadPacker {
     static constexpr int grid_cells = 49152;
     static constexpr int grid_slots = 2;
-    static_assert(grid_cells % 48 == 0, "Only the last upload can contain a partial group");
     static int feature_rows(int d) { return d > 96 ? 128 : 256; }
     alignas(64) std::atomic<int> ready{0};
     alignas(64) std::atomic<int> available;
     const int slots;
     const int window;
-    bool use_triplets = false;
     std::atomic<bool> stop{false};
 
     explicit UploadPacker(int size, int count = Workspace::upload_slots)
@@ -1786,10 +1934,8 @@ struct UploadPacker {
             int slot = next_slot(ws, offset);
             int end = std::min(cells, offset + window);
             if (!wait_for(end)) return false;
-            // Each complete group saves 16 bytes. Keep the final partial
-            // group in 24-bit form so a short slot never needs padding.
-            int destination = use_triplets ? offset / 48 * 128 : 3*offset;
-            int size = 3*(end-offset) - (use_triplets ? (end-offset)/48*16 : 0);
+            int destination = 3*offset;
+            int size = 3*(end-offset);
             check(cudaMemcpyAsync(device + destination, ws.staging.address + 3*slot*window,
                                   size, cudaMemcpyHostToDevice, ws.upload));
             check(cudaEventRecord(ws.copied[slot], ws.upload));
@@ -1809,19 +1955,18 @@ struct UploadPacker {
 };
 
 template<class Launch>
-bool team_run(const double* grid, unsigned char* buffer, int cells,
-              const double* keys, int* digits, int words, int d, bool recycle, bool use_triplets, Launch task) {
+Failure team_run(const double* grid, unsigned char* buffer, int cells,
+              const double* keys, int* digits, int words, int d, bool recycle, Launch task) {
     UploadPacker field(recycle ? UploadPacker::grid_cells : 0, UploadPacker::grid_slots);
-    field.use_triplets = use_triplets;
     UploadPacker features(words ? UploadPacker::feature_rows(d) * d : 0);
-    bool complete = false;
+    Failure result = Failure::none;
     std::exception_ptr error;
     #pragma omp parallel num_threads(2)
     {
         if (omp_get_thread_num() == 0) {
             bool producer = omp_get_num_threads() > 1;
             try {
-                complete = task(producer ? &field : nullptr, words && producer ? &features : nullptr);
+                result = task(producer ? &field : nullptr, words && producer ? &features : nullptr);
             } catch (...) {
                 error = std::current_exception();
             }
@@ -1831,26 +1976,25 @@ bool team_run(const double* grid, unsigned char* buffer, int cells,
         } else {
             if (words) {
                 features.pack(words, [&](int src, int dst, int size) {
-                    pack_features(keys + src, digits + dst, size, true, words - src);
-                    return true;
+                    return pack_features(keys + src, digits + dst, size, true, words - src);
                 });
             }
             field.pack(cells, [&](int src, int dst, int size) {
-                if (use_triplets) return pack_triplets(grid + src, buffer + 3*dst, size, cells-src);
                 return pack_grid(grid + src, buffer + 3*dst, size, true, recycle, cells - src);
             });
         }
     }
     if (error) std::rethrow_exception(error);
-    return complete;
+    return result;
 }
 
 // Short transfers keep the CPU's working set small. Batch them into
 // FP64 projections, padding only the last one. Without a
 // worker team, pack directly into up to eight larger slices.
-void upload_features(Workspace& ws, UploadPacker* producer, const double* input,
+template<class Exposure>
+bool upload_features(Workspace& ws, UploadPacker* producer, const double* input,
                      int* host, PairData data, double* p, double* q, const double* m,
-                     int particles, int n, int d, float spread, int* invalid) {
+                     int particles, int n, int d, float spread, int* invalid, Exposure screen) {
     // Right-align uploads in the future light sum. When the prefix starts
     // writing padded rows, the remaining unpadded words start past them.
     int panel = (d + 31) / 32 * 32;
@@ -1872,7 +2016,7 @@ void upload_features(Workspace& ws, UploadPacker* producer, const double* input,
         int source = offset;
         if (producer) {
             slot = producer->next_slot(ws, offset);
-            producer->wait_for(end * d);
+            if (!producer->wait_for(end * d)) return false;
             source = slot * producer->window;
         } else {
             pack_features(input + offset, host + offset, words);
@@ -1881,6 +2025,7 @@ void upload_features(Workspace& ws, UploadPacker* producer, const double* input,
                               cudaMemcpyHostToDevice, ws.upload));
         if (producer) check(cudaEventRecord(ws.copied[slot], ws.upload));
 
+        screen(first, end);
         bool last = end == particles;
         if (!last && end != data.prefix && end - projected < rows_per_projection) continue;
         check(cudaEventRecord(ws.uploaded, ws.upload));
@@ -1914,6 +2059,7 @@ void upload_features(Workspace& ws, UploadPacker* producer, const double* input,
             pack(std::integral_constant<int, 128>{});
         projected = end;
     }
+    return true;
 }
 // If all deposits land on a few sites, evolve the background separately.
 // Recompute a neighborhood around each site with every deposit included.
@@ -1929,7 +2075,7 @@ constexpr int bands_before_selection = 2;
 constexpr int background_ends[] = {22, 49, 74};
 
 __global__ void local_seeds(const unsigned char* input, const double* deposits, float* region,
-                            int h, int w, HotRegions sites, int triplets, int* invalid) {
+                            int h, int w, HotRegions sites, int* invalid) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= sites.count * region_size) return;
     int pos = sites.cells[i / region_size];
@@ -1941,8 +2087,8 @@ __global__ void local_seeds(const unsigned char* input, const double* deposits, 
     else if (col >= w) col -= w;
     int j = row * w + col;
     double add = deposits[j];
-    if (!(add <= 0x1p20)) atomicExch(invalid, 1);
-    region[i] = read_grid(input, j, triplets) + add;
+    if (!(add <= 0x1p20)) atomicOr(invalid, grid_error);
+    region[i] = read_grid(input, j) + add;
 }
 
 __global__ void gather_sites(const float* region, float* inner, int count) {
@@ -1954,9 +2100,9 @@ __global__ void gather_sites(const float* region, float* inner, int count) {
 }
 
 float* evolve_sites(cudaStream_t stream, const unsigned char* grid, float* data, const double* deposits,
-                    int h, int w, int steps, float dt, HotRegions sites, int triplets, int* invalid) {
+                    int h, int w, int steps, float dt, HotRegions sites, int* invalid) {
     int length = sites.count * region_size;
-    local_seeds<<<(length + 255) / 256, 256, 0, stream>>>(grid, deposits, data, h, w, sites, triplets, invalid);
+    local_seeds<<<(length + 255) / 256, 256, 0, stream>>>(grid, deposits, data, h, w, sites, invalid);
     float* next = data + length;
     // The full tile height includes two strips of 48 output rows.
     dim3 blocks(1, sites.count * 2);
@@ -1988,13 +2134,12 @@ void overlay_sites(double* output, const float* buffer, HotRegions sites, int h,
 }
 
 template<class Finish>
-bool evolve_bands(Workspace& ws, const double* input, double* output, const double* deposits,
+Failure evolve_bands(Workspace& ws, const double* input, double* output, const double* deposits,
                   float* grid, double* scratch, int h, int w, int steps, double dt,
                   int bands, bool use24, bool pinned, UploadPacker* packer,
                   const int64_t* coords, int check_sites, const HotRegions& sites,
                   bool local, Finish finish_attention) {
     int cells = h * w;
-    int triplets = packer && packer->use_triplets ? cells/48*48 : 0;
     int bytes = use24 ? 3 : 4;
     auto* device_input = reinterpret_cast<unsigned char*>(grid);
     auto* device_output = reinterpret_cast<unsigned char*>(grid + cells);
@@ -2081,7 +2226,7 @@ bool evolve_bands(Workspace& ws, const double* input, double* output, const doub
             if (!packer->upload_slots(ws, device_input, uploaded, finish, cells)) {
                 check(cudaStreamSynchronize(ws.download));
                 check(cudaStreamSynchronize(ws.upload));
-                return false;
+                return Failure::full_precision;
             }
             check(cudaEventRecord(ws.uploaded, ws.upload));
             check(cudaStreamWaitEvent(ws.compute, ws.uploaded));
@@ -2104,7 +2249,7 @@ bool evolve_bands(Workspace& ws, const double* input, double* output, const doub
                     // Drain outstanding copies before the FP64 retry reuses storage.
                     check(cudaStreamSynchronize(ws.download));
                     check(cudaStreamSynchronize(ws.upload));
-                    return false;
+                    return Failure::full_precision;
                 }
                 check(cudaMemcpyAsync(device_input + bytes*offset, ws.staging.address + bytes*offset,
                                       length*bytes, cudaMemcpyHostToDevice, ws.upload));
@@ -2120,13 +2265,13 @@ bool evolve_bands(Workspace& ws, const double* input, double* output, const doub
             // protect the reads of both the input field and deposits.
             check(cudaStreamWaitEvent(ws.upload, ws.finished[0]));
             inner = evolve_sites(ws.upload, device_input, data, deposits, h, w, steps,
-                                 float(dt), sites, triplets, overflow);
+                                 float(dt), sites, overflow);
             check(cudaEventRecord(ws.uploaded, ws.upload));
         }
         if (check_sites && band == bands - 1) {
             auto* retry = reinterpret_cast<int*>(grid + 2 * cells);
             check_background<<<(check_sites + 7) / 8, 256, 0, ws.compute>>>(
-                grid, coords, check_sites, h, w, use24, triplets, retry);
+                grid, coords, check_sites, h, w, use24, retry);
         }
 
         // Each sweep seeds both halos from the uploaded grid. With the
@@ -2146,7 +2291,7 @@ bool evolve_bands(Workspace& ws, const double* input, double* output, const doub
             auto* initial = reinterpret_cast<float*>(scratch);
             auto* other = initial + stride;
             seed_band<<<(length + threads - 1) / threads, threads, 0, ws.compute>>>(
-                grid, local ? nullptr : deposits, initial + start * sweep_stride(w), start * w, length, cells, use24, triplets,
+                grid, local ? nullptr : deposits, initial + start * sweep_stride(w), start * w, length, cells, use24,
                 overflow, w);
             advance_patches(ws, current, reinterpret_cast<double*>(other), row, rows + 2 * padding, w,
                             steps, dt, local);
@@ -2155,7 +2300,7 @@ bool evolve_bands(Workspace& ws, const double* input, double* output, const doub
             final_cells = (groups % 2 ? other : initial) + (row + padding) * sweep_stride(w);
         } else {
             seed_band<<<(length + threads - 1) / threads, threads, 0, ws.compute>>>(
-                grid, deposits, current + start * w, start * w, length, cells, use24, triplets);
+                grid, deposits, current + start * w, start * w, length, cells, use24);
             if (patches) {
                 advance_patches(ws, current, next, row, rows, w, steps, dt);
                 int groups = (steps - 1) / 4;
@@ -2267,9 +2412,9 @@ bool evolve_bands(Workspace& ws, const double* input, double* output, const doub
     if (use24) {
         int flag;
         std::memcpy(&flag, ws.staging.address + size_t(bytes)*cells, sizeof(int));
-        if (flag) return false;
+        return classify(flag);
     }
-    return true;
+    return Failure::none;
 }
 
 // For roughly isotropic particles, exponential weighting shifts the mean
@@ -2308,9 +2453,11 @@ bool prefer_double_product(const double* p, int n, int d, double metric_norm2) {
     return mean2 + variance*variance*variance * metric_norm2/d < 5.0;
 }
 
-bool run(Workspace& ws, const double* host_p, const double* host_m, const double* host_grid,
+Failure run(Workspace& ws, const double* host_p, const double* host_m, const double* host_grid,
          const int64_t* host_coords, double* out, double* host_energy,
-         int particles, int d, int h, int w, int steps, double dt, bool pinned, bool allow_fast_path) {
+         int particles, int d, int h, int w, int steps, double dt, bool pinned, Failure previous) {
+    bool allow_fast_path = previous != Failure::full_precision;
+    bool mixed_attention = allow_fast_path && previous != Failure::attention;
     size_t metric = size_t(d) * d;
     size_t cells = size_t(h) * w;
     bool diffuse = steps > 0 && dt != 0.0;
@@ -2342,7 +2489,7 @@ bool run(Workspace& ws, const double* host_p, const double* host_m, const double
     // by a negative input field. Compact grids enforce this while packing.
     // The same budget also covers small grids and zero updates.
     bool stable = !diffuse || (dt > 0.0 && dt <= 0.25 && steps <= 512 && steps*dt <= 12.0);
-    bool tensor = allow_fast_path && stable && budget.proportional >= 0.5*deposit_limit &&
+    bool tensor = mixed_attention && stable && budget.proportional >= 0.5*deposit_limit &&
                   d >= 44 && d <= 128 && particles >= 768 && particles <= 65536 &&
                   metric_norm2 >= 0.09*metric && metric_norm2 <= 0.5625*metric &&
                   !prefer_double_product(host_p, particles, d, metric_norm2);
@@ -2364,7 +2511,7 @@ bool run(Workspace& ws, const double* host_p, const double* host_m, const double
     // Limit the score tile to about 512 MiB even for large particle sets.
     int tile_rows = (64 << 20) / std::max(1, n);
     int rows = std::min(n, std::max(1, tile_rows / 128 * 128));
-    bool fused = tensor || (allow_fast_path && !grouped && d >= warp && n >= 2048 &&
+    bool fused = tensor || (mixed_attention && !grouped && d >= warp && n >= 2048 &&
                             n%128 == 0 && d%8 == 0 && rows%128 == 0 && n <= 32*65535 &&
                             metric_norm2 <= double(d)*d);
     if (fused) width = 0;
@@ -2409,7 +2556,7 @@ bool run(Workspace& ws, const double* host_p, const double* host_m, const double
     size_t stage_bytes = stage_energy ? energy_offset + particles*sizeof(double) : host_grid_bytes;
     size_t key_offset = (stage_bytes + 63)/64*64;
     ws.reserve(matrices + fields + scratch,
-               streamed ? key_offset + features*sizeof(int) : stage_bytes);
+               streamed ? key_offset + features*sizeof(int) + n : stage_bytes);
     auto execute = [&](UploadPacker* early_field, UploadPacker* early_features) {
         double* p = ws.data;
         double* m = p + features;
@@ -2456,12 +2603,35 @@ bool run(Workspace& ws, const double* host_p, const double* host_m, const double
             check(cudaMemcpyAsync(coords, host_coords, particles * 2 * sizeof(int64_t),
                                   cudaMemcpyHostToDevice, ws.upload));
             data.concentrated = concentrated;
+            // Temporarily store the exposure bytes at the beginning of energy.
+            // Every scoring block is complete before finish_pairs overwrites them.
+            auto* flags = ws.staging.address + key_offset + features * sizeof(int);
+            auto* mask = reinterpret_cast<unsigned char*>(energy);
+            if (!concentrated) data.exposure = mask;
+            const double center = std::max(.25, std::exp(-.8 * steps * dt));
+            auto screen = [&](int first, int end) {
+                if (concentrated) return;
+                local_exposure(host_grid, host_coords + 2*first, flags + first,
+                               end - first, h, w, center);
+                if (end != data.prefix && end < particles) return;
+                int start = end == data.prefix ? 0 : data.prefix;
+                int stop = end == particles ? n : end;
+                std::memset(flags + end, 0, stop - end);
+                check(cudaMemcpyAsync(mask + start, flags + start, stop - start,
+                                      cudaMemcpyHostToDevice, ws.upload));
+            };
             if (early_features && n <= v100_sms * 128) {
                 int slice = UploadPacker::feature_rows(d);
                 data.prefix = (n / 2 + slice - 1) / slice * slice;
             }
-            upload_features(ws, early_features, host_p, host, data, p, q, m, particles, n, d,
-                            spread, range_error);
+            if (!upload_features(ws, early_features, host_p, host, data, p, q, m, particles, n, d,
+                                 spread, range_error, screen)) {
+                // A prefix and its first score blocks may already be live.
+                check(cudaStreamSynchronize(ws.upload));
+                check(cudaStreamSynchronize(ws.compute));
+                check(cudaStreamSynchronize(ws.download));
+                return Failure::attention;
+            }
         } else {
             check(cudaMemcpyAsync(p, host_p, size_t(copied) * d * sizeof(double), cudaMemcpyHostToDevice,
                                   stream));
@@ -2520,7 +2690,7 @@ bool run(Workspace& ws, const double* host_p, const double* host_m, const double
         double* key_scale = tensor && !streamed ? query_scale + n : nullptr;
         auto* query_parts = tensor && !streamed ? reinterpret_cast<uint2*>(key_scale + n) : nullptr;
         auto* key_parts = tensor && !streamed ? query_parts + digit_count : nullptr;
-        if (fused) check(cudaMemsetAsync(energy, 0, n*sizeof(double), stream));
+        if (fused && !streamed) check(cudaMemsetAsync(energy, 0, n*sizeof(double), stream));
         auto project = [&](int offset, int count) {
             const double* part = p + size_t(offset)*d;
             if (fused && !tensor) {
@@ -2742,18 +2912,18 @@ bool run(Workspace& ws, const double* host_p, const double* host_m, const double
                                     packer, coords, streamed ? particles : 0, sites, background,
                                     finish_attention);
             };
-            bool success = evolve(early_field);
-            if (!success) {
-                // A range or precision check requested a full-precision retry.
+            Failure failure = evolve(early_field);
+            if (failure != Failure::none) {
+                // Drain the compute stream before any retry reuses this workspace.
                 check(cudaStreamSynchronize(stream));
-                return false;
+                return failure;
             }
         }
         check(cudaGetLastError());
         if (stage_energy) {
             // The last completed download covers both the energy and range flag.
             std::memcpy(host_energy, ws.staging.address + energy_offset, particles*sizeof(double));
-            return true;
+            return Failure::none;
         }
         check(cudaMemcpyAsync(host_energy, energy, particles * sizeof(double), cudaMemcpyDeviceToHost, stream));
         int retry = 0;
@@ -2761,27 +2931,22 @@ bool run(Workspace& ws, const double* host_p, const double* host_m, const double
         if (range_error && !use24)
             check(cudaMemcpyAsync(&retry, range_error, sizeof(int), cudaMemcpyDeviceToHost, stream));
         check(cudaStreamSynchronize(stream));
-        if (retry) return false;
+        if (retry) return classify(retry);
         if (!diffuse) {
             for (int i = 0; i < particles; ++i)
                 out[host_coords[2*i] * w + host_coords[2*i+1]] += host_energy[i];
         }
-        return true;
+        return Failure::none;
     };
     if (use24 && (streamed || (bands > 1 && (cells >= 16*features || cells >= (1 << 20))))) {
         int* keys = streamed ? reinterpret_cast<int*>(ws.staging.address + key_offset) : nullptr;
         // Packed downloads use the same host buffer as the input.
         // Recycle only when every band will go directly to its output.
         bool direct = pinned && (ws.download_rate == 0. || ws.download_rate >= 8.);
-        bool recycle = !ws.staging.registered && direct && steps >= 48 &&
+        bool recycle = direct && steps >= 48 &&
                        cells >= UploadPacker::grid_slots * UploadPacker::grid_cells;
-        // Enough diffusion attenuates the input rounding. Restrict shorter
-        // runs to the bounded background and exact-site schedule.
-        bool long_sweep = !streamed && bands > 1 && use_sweeps(w, steps, dt) && steps >= 128;
-        bool use_triplets = recycle && (long_sweep || background) &&
-                            steps*dt >= 6.4 && steps*dt <= 10.56;
         return team_run(host_grid, ws.staging.address, cells, host_p, keys,
-                        streamed ? particles*d : 0, d, recycle, use_triplets, execute);
+                        streamed ? particles*d : 0, d, recycle, execute);
     }
     return execute(nullptr, nullptr);
 }
@@ -2821,10 +2986,15 @@ extern "C" const char* solve_flow(const double* p, const double* m, const double
             ws = std::make_unique<Workspace>();
             ws->initialize();
         }
-        auto attempt = [&](bool allow_fast_path) {
-            return run(*ws, p, m, grid, coords, out, energy, n, d, h, w, steps, dt, pinned, allow_fast_path);
+        // Each attempt rebuilds deposits from the original arrays. Only
+        // attention failures can reuse the compact diffusion algorithm.
+        auto attempt = [&](Failure reason) {
+            return run(*ws, p, m, grid, coords, out, energy, n, d, h, w, steps, dt, pinned, reason);
         };
-        if (!attempt(true)) attempt(false);
+        Failure failure = attempt(Failure::none);
+        if (failure == Failure::attention) failure = attempt(Failure::attention);
+        if (failure != Failure::none && attempt(Failure::full_precision) != Failure::none)
+            throw std::runtime_error("Full precision recovery failed");
         return nullptr;
     } catch (const std::exception& ex) {
         cudaDeviceSynchronize();

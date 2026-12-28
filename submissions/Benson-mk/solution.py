@@ -21,9 +21,18 @@ _release.argtypes = [ct.c_void_p, ct.c_size_t]
 _release.restype = None
 
 
-# Retain at most four released buffers. Views keep their ctypes owner alive.
+# Retain at most eight released buffers. Views keep their ctypes owner alive.
 # The native allocator caps all pinned output storage at 256 MiB.
-_free_buffers = deque(maxlen=4)
+_free_buffers = deque(maxlen=8)
+
+
+def _new_buffer(size):
+    pointer = _allocate(size)
+    if not pointer:
+        return None
+    raw = (ct.c_ubyte * size).from_address(pointer)
+    finalize(raw, _release, pointer, size)
+    return raw
 
 
 def _empty_grid(grid):
@@ -39,17 +48,21 @@ def _empty_grid(grid):
             break
         _free_buffers.append(raw)
     else:
-        pointer = _allocate(grid.nbytes)
-        if not pointer and _free_buffers:
-            # Release incompatible idle allocations before retrying. The
-            # last item in the loop may still have a local reference.
-            raw = None
+        raw = _new_buffer(grid.nbytes)
+        if raw is None and _free_buffers:
             _free_buffers.clear()
-            pointer = _allocate(grid.nbytes)
-        if not pointer:
+            raw = _new_buffer(grid.nbytes)
+        if raw is None:
             return np.empty_like(grid), False
-        raw = (ct.c_ubyte * grid.nbytes).from_address(pointer)
-        finalize(raw, _release, pointer, grid.nbytes)
+        # A caller may retain previous fields while computing the next one.
+        # Extra buffers share the same native 256 MiB budget as live outputs.
+        for _ in range(3):
+            if len(_free_buffers) == _free_buffers.maxlen:
+                break
+            spare = _new_buffer(grid.nbytes)
+            if spare is None:
+                break
+            _free_buffers.append(spare)
     owner = (ct.c_double * grid.size).from_buffer(raw)
     finalize(owner, _free_buffers.append, raw)
     return np.ndarray(grid.shape, dtype=np.float64, buffer=owner), True

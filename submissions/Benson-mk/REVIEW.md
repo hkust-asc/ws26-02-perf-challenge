@@ -1,12 +1,90 @@
 # LegacyFlow performance review
 
-[FP64 pooling correction](#fp64-pooling-correction) ·
+**Post-deadline research update, 29 December 2026 HKT.** The confirmed-failure correction period ended at 00:00 HKT. Organizer acceptance and regrading of later commits are unconfirmed. The latest grade in the 28 December snapshot was **11.700083 ms** for the [v21 pooling correction](#fp64-pooling-correction) at `c356a3f`. The best historical time was **11.693195 ms** for [v19](#v19-experiments). All results for the later checkpoints are local measurements on synthetic or public workloads.
+
+The original v20 experiments predated the discovery of the bounded pooling failures. The v22 integration retains v21's compensated summation and adds the protections for large streamed workloads. The research commit IDs below identify the archived builds. Each published checkpoint uses the same seven build inputs as its corresponding archive.
+
 [v19 experiments](#v19-experiments) ·
 [v18 experiments](#v18-experiments) · [v17 experiments](#v17-experiments) ·
 [v16 experiments](#v16-experiments) ·
 [v15 experiments](#v15-experiments) ·
 [v14 experiments](#v14-experiments) · [v13 measurements](#matched-measurements) ·
 [Public timing variability](#public-timing-variability) · [v12 implementation](#v12-implementation-details)
+
+## v22 integrated recovery
+
+### Scope and numerical behavior
+
+This checkpoint adds the submitted compensated summation to the v20 recovery line and accelerates the scalar score calculation. Two separate mechanisms caused inaccurate deposits on earlier builds.
+
+- Strong cancellation within a feature can hide many small contributions in a long weighted sum. Repeating the deposit at a site with a negative background amplifies it. The submitted Neumaier correction reduces that loss on sensitive scalar rows. This corrects the earlier v20 eligibility assessment. A later search found 87 student-eligible failures on v19 among 193 targeted inputs. The official v21 grade was **11.700083 ms** for `c356a3f`. The organizer’s Dec 28 snapshot retained the v19 best of 11.693195 ms at rank 2. [Leaderboard](https://hkust-asc.github.io/ws26-02-perf-challenge/)
+- A separate 263-case dataset contains 123 v19 failures on larger streamed inputs. It includes the 76 failures and 140 controls in the original 216-case contact family. The local v20 work screens the field near each site and refines additional attention terms where small energy errors can dominate the final field. The submitted v21 still fails these 123 selected inputs. This checkpoint carries both fixes.
+
+The integrated control is `combined21`, local `b80e4f1` plus the submitted pooling correction. All three builds share the scalar recovery gates. For an eligible finite query with at most 128 features, v22 compacts at most 256 nonzero metric entries in row-major order. One warp computes the rounded products of the query and metric once per refined query. Every surviving key multiplies and adds those products in the same order as the scalar loop. The original loop handles unsupported ranges, a zero-length list and overflow. A zero coefficient with bounded finite features can change a zero sign, which has no effect after exponentiation.
+
+### Validation
+
+**4,587 ratio-checked full calls passed** including warmups, repeats and re-entry. Peak use of the allowed error was **65.12%** across both returned arrays. The checks apply `1e-6 + 1e-5 × abs(reference)` at every element. The unmodified contest verifier, two public runs and the ratio-checked set are reported separately.
+
+- On the saved 1,024 × 88 legal input, the original simulator and unmodified verifier reported a maximum absolute error of 5.02e-7. The verifier ran on PCIe ×4. Use this trial for correctness. The earlier v19 result was 1.071e-6 on the same input.
+- The V100 PCIe ×16 replay passed the 193 targeted inputs and 1,383 prior legal controls. The 82 new controls include 76 student-eligible cases and six extended width-129 cases. They exercise signed zeros, subnormals, partial widths, mixed keys, ties, different grid sizes and the compact-list boundary. A separately compiled FP64 scalar implementation supplies references. Four small examples also matched the original Python solver bit for bit.
+- The 263 saved extended inputs passed against both archived references. Another 862 stress calls cover failures of the fast path, varied inputs, numerical boundaries, retained results and changing shapes. The 84 additional split-slot examples passed. The unmodified public evaluator passed all four cases twice with medians of 0.87 ms over three trials and 0.77 ms over five trials.
+
+### Scalar refinement timing
+
+For the saved D=88 case, full-solve time fell from 80.9236 to 1.0488 ms (77.2×). For D=128 it fell from 214.5756 to 1.7071 ms (125.7×). The table uses four fresh processes per solver with three timed calls in each, reversing solver order across cycles. The first eleven controls vary metric density, width and the position of entries. A speedup below one indicates that the candidate took longer. The largest recorded slowdown was row20 with 257 nonzeros at D=97, from 1.2751 to 1.4264 ms (+11.87%).
+
+| Input | Baseline ms (IQR) | Candidate ms (IQR) | Candidate range, ms | Speedup | Tolerance used |
+|---|---:|---:|---:|---:|---:|
+| row06 · D=95, 32 nonzero | 1.3048 (0.0003) | 0.2864 (0.0020) | 0.2848–0.2911 | 4.56× | 9.9e-08% |
+| row19 · D=96, 256 nonzero | 2.1758 (0.0022) | 0.4004 (0.0014) | 0.4001–0.4043 | 5.43× | 1.3e-07% |
+| row20 · D=97, 257 nonzero | 1.2751 (0.0048) | 1.4264 (0.0111) | 1.4158–1.4322 | 0.89× | 1.3e-07% |
+| row25 · D=44, 1936 nonzero | 0.3742 (0.0073) | 0.3739 (0.0061) | 0.3705–0.3777 | 1.00× | 1.2e-07% |
+| row45 · D=127, 256 nonzero | 1.1165 (0.0047) | 0.3405 (0.0045) | 0.3382–0.3430 | 3.28× | 2.4e-07% |
+| row46 · D=128, 257 nonzero | 3.0517 (0.0017) | 3.0506 (0.0020) | 3.0479–3.0527 | 1.00× | 1.7e-07% |
+| row47 · D=129, 288 nonzero | 2.8911 (0.0077) | 2.9465 (0.0029) | 2.9426–2.9517 | 0.98× | 1.4e-07% |
+| row51 · D=64, 4096 nonzero | 0.2413 (0.0036) | 0.2393 (0.0008) | 0.2384–0.2403 | 1.01× | 3.2e-06% |
+| row68 · D=97, 224 nonzero | 1.2655 (0.0019) | 0.3087 (0.0043) | 0.3042–0.3113 | 4.10× | 5.6e-07% |
+| row70 · D=128, 255 nonzero | 1.3410 (0.0061) | 0.3681 (0.0009) | 0.3668–0.3689 | 3.64× | 2.6e-08% |
+| row77 · D=88, 7744 nonzero | 0.4904 (0.0010) | 0.4949 (0.0026) | 0.4914–0.4960 | 0.99× | 1.8e-08% |
+| d128 | 214.5756 (0.0977) | 1.7071 (0.0099) | 1.6921–1.7191 | 125.70× | 61.73% |
+| d24 | 6.0936 (0.0180) | 0.5686 (0.0037) | 0.5654–0.5753 | 10.72× | 22.93% |
+| d64 | 52.5458 (0.0326) | 0.8639 (0.0161) | 0.8571–0.8852 | 60.82× | 41.88% |
+| d88 | 80.9236 (0.0220) | 1.0488 (0.0100) | 1.0352–1.0577 | 77.16× | 50.25% |
+| evolved | 214.6046 (0.0650) | 1.7123 (0.0080) | 1.6959–1.7153 | 125.33× | 59.10% |
+| mixed-00 | 0.3621 (0.0135) | 0.1540 (0.0094) | 0.1492–0.1778 | 2.35× | 3.13% |
+| mixed-19 | 47.5942 (0.0106) | 0.9155 (0.0049) | 0.9118–0.9287 | 51.99× | 14.60% |
+| round-1-0-0 | 214.6195 (0.0368) | 1.7000 (0.0112) | 1.6899–1.7082 | 126.25× | 65.12% |
+
+### Three-workload measurements
+
+Each entry is the median of eight process medians, with four disjoint seed groups run in both launch orders. Each solver warms three cases in its own process. Each timed total covers three fresh solves including transfers, checks inside the solver, retries and synchronization. Both output arrays and the input fingerprints are checked outside the timer. The runs used a 150 W Tesla V100 PCIe ×16, four vCPUs and 8 GiB. Memory was bound to node 0. The suite names are synthetic. Each row has its own matched control. Positive savings denote shorter times.
+
+| Baseline | Suite | Fresh pairs | Baseline ms (IQR) | Candidate ms (IQR) | Range, candidate ms | Time saved | Wins |
+|---|---|---:|---:|---:|---:|---:|---:|
+| combined21 | Broad | 8 | 11.6371 (0.3167) | 11.8121 (0.1329) | 11.6926–11.9355 | -1.50% | 3 |
+| combined21 | Irregular | 8 | 13.5104 (0.0952) | 13.4339 (0.2147) | 13.3253–13.6742 | +0.57% | 4 |
+| combined21 | Primary | 8 | 9.7052 (0.1273) | 9.7322 (0.1829) | 9.5755–10.1146 | -0.28% | 1 |
+| combined21 | Stretch | 8 | 15.7697 (0.2703) | 15.7255 (0.3461) | 15.2854–15.8600 | +0.28% | 4 |
+| combined21 | Varied | 8 | 12.3017 (0.0438) | 12.2230 (0.1574) | 12.0046–12.4149 | +0.64% | 7 |
+| comp21 | Broad | 8 | 11.3704 (0.3357) | 11.7640 (0.2231) | 11.4531–12.0501 | -3.46% | 1 |
+| comp21 | Irregular | 8 | 13.1566 (0.1016) | 13.4813 (0.1256) | 13.3141–13.6785 | -2.47% | 0 |
+| comp21 | Primary | 8 | 9.4486 (0.2047) | 9.8096 (0.1804) | 9.5521–9.9490 | -3.82% | 0 |
+| v19 | Broad | 8 | 11.4499 (0.1216) | 11.7186 (0.1818) | 11.4672–11.9330 | -2.35% | 2 |
+| v19 | Irregular | 8 | 13.0525 (0.0595) | 13.4973 (0.1371) | 13.3876–13.6221 | -3.41% | 0 |
+| v19 | Primary | 8 | 9.4653 (0.1897) | 9.7228 (0.2795) | 9.5785–10.2219 | -2.72% | 0 |
+
+Against the integrated control on Broad, the v22 median was 1.50% slower. Launching the control first gave a 1.52% slowdown and launching it second gave a 1.05% slowdown. Resampling the four seed groups gives a descriptive 95% interval from 2.72% slower to 0.84% faster. The scalar loop is a selective recovery. Representative workloads primarily exercise other paths. The current research goal is a fresh Broad median below 10 ms.
+
+In the separate alternating control, each solver won 18 of 36 Broad rounds. The baseline measured 11.5995 ms (IQR 0.4891) and v22 measured 11.4780 ms (IQR 0.5927). The v22 median was 11.8065 ms in first position and 11.2056 ms in second position. The order effect was larger than the apparent difference between solvers. The measured improvement is on sparse precision recovery. The cost of the other local reliability changes remains visible against v19 and the submitted v21.
+
+### Decisions and trade-offs
+
+- A compact list reduces repeated work on sparse metrics. Reserving 3,076 bytes of shared storage per block and scanning part or all of the metric can cost time on dense and small cases. Length 256 bounds the storage cost and creates a performance discontinuity at 257 entries. It imposes no restriction on accepted inputs. Skipping entire zero rows used less shared memory and helped clustered sparsity, with a slower result on the main cancellation cases.
+- Compensated pooling adds arithmetic and can differ from sequential reference rounding. A one-ulp CPU/GPU exponential difference also remains possible. The tolerance checks cover observed cases. Neither the sampled attention screen nor the local diffusion fit establishes a universal error bound.
+- The integrated line retains wider signed 24-bit grid input, spare pinned outputs under the 256 MiB cap, neighborhood checks, staged retries and the bounded FP64 reaction approximation. Compared with the submitted code these decisions can increase transfer volume, cold-start time, memory use and ordinary attention cost. They improve input range, retained-output behavior and accuracy on near-cancellations. An attention failure followed by a grid failure can require a third pass.
+- Order-balanced fresh processes measure ordinary performance with input generation and checks outside the clock. This costs more runs and still admits system drift. The separate alternating same-process trials share warm caches and clocks. The public evaluator, the synthetic three-call tests and the official hidden suite use different shapes and protocols. The enlarged regression collection is deliberately biased toward difficult inputs.
+- The development branch preserved v21 during the contest window. The subsequent research checkpoints have separate synthetic timings.
 
 ## FP64 pooling correction
 
@@ -57,14 +135,98 @@ on Broad is small relative to run-to-run variation.
 The correction passed 862 additional stress calls, using at most
 76.25% of tolerance. A separate set of 263 adversarial inputs beyond
 `HACK_BOUNDS` exercises streamed attention. Both versions failed the
-same 123 inputs there. These large inputs remain an accuracy limitation.
+same 123 inputs there. The integrated v22 and later builds passed all 263 cases.
+
+## v20 long-trajectory recovery checkpoint
+
+The candidate `rescue` passed **2,879 recorded full calls**, including warmups, repeats and reruns. The largest error used **57.89%** of the allowed elementwise error. The three-call Broad target is under 10 ms. These measurements come from synthetic workloads on a 150 W Tesla V100 PCIe ×16, with four vCPUs and 8 GiB. The official v19 result appears below.
+
+### Fresh-process comparisons
+
+Each solver runs in its own process. Each process warms all three workloads, then runs three round totals with fresh inputs. Each timed solve includes transfers, all recovery attempts and synchronization. Reverse the order of the two processes on the same inputs. The table shows medians of the process medians and interquartile ranges. Positive savings denote shorter times. A pair is a win when the candidate's median is smaller. Results with two pairs are preliminary.
+
+| Memory | Retained | Suite | Pairs | v19 ms (IQR) | Candidate ms (IQR) | Time saved | Wins |
+|---|---|---|---:|---:|---:|---:|---:|
+| bind | latest | Broad | 2 | 11.8100 (0.0274) | 11.8995 (0.0935) | -0.76% | 1 |
+| bind | latest | Irregular | 2 | 13.2303 (0.0806) | 13.6159 (0.0969) | -2.91% | 0 |
+| bind | latest | Primary | 2 | 9.5944 (0.0466) | 9.6981 (0.0349) | -1.08% | 0 |
+| bind | latest | Stretch | 2 | 15.3393 (0.0083) | 15.9574 (0.1983) | -4.03% | 0 |
+| bind | latest | Varied | 2 | 12.0810 (0.0414) | 12.2437 (0.0197) | -1.35% | 0 |
+| bind | warmup | Broad | 2 | 11.8516 (0.2328) | 11.8695 (0.0357) | -0.15% | 1 |
+| bind | per workload | Broad | 2 | 36.0060 (0.3387) | 11.7760 (0.0084) | +67.29% | 2 |
+
+With memory bound to node 0, the Broad process medians ranged from 11.7826 to 11.8375 ms on v19 and 11.8060 to 11.9929 ms on the candidate. The savings by launch order were -1.79% with v19 first and +0.27% with the candidate first. Workload medians can differ from the median of the full total.
+
+Holding each previous result through the next solve of that workload increased the value of spare output buffers. Warmup in this mode took 211.3454 ms on v19 and 278.3171 ms on the candidate, including initialization. The candidate made zero pinned-output allocation attempts in 12 post-warmup rounds with allocation tracing. The lifetime test reached 256.0 MiB under the 256 MiB native cap and released all tracked allocations.
+
+### Recovery measurements
+
+The times include every failed attempt inside each solve. The counts cover repeated measurements of the same exceptions in two process orders. The field group uses a 2048 × 2048 grid and gather uses a 1511 × 1523 hotspot grid. Key tests perturb the features. The 1.64 input exceeds the old triplet format's range and fits in 24 bits.
+
+| Single solve | Condition | v19 ms (IQR) | Candidate ms (IQR) | Time saved | Wins |
+|---|---|---:|---:|---:|---:|
+| field | 1.538 to 1.999999 | 25.6556 (0.3163) | 5.0126 (0.2281) | +80.46% | 24/24 |
+| field | above 2 | 25.7213 (0.3175) | 20.7573 (0.2402) | +19.30% | 12/12 |
+| gather | 1.538 to 1.999999 | 16.9006 (0.2209) | 3.4317 (0.1073) | +79.69% | 24/24 |
+| gather | above 2 | 16.8841 (0.2770) | 15.3541 (0.3783) | +9.06% | 10/12 |
+| key | large feature | 7.1835 (0.0903) | 3.2090 (0.0719) | +55.33% | 12/12 |
+| key | repeated keys | 8.3060 (5.3542) | 4.4539 (2.5301) | +46.38% | 11/12 |
+| key | narrow distribution | 2.7812 (0.0678) | 2.7911 (0.0642) | -0.36% | 6/12 |
+| key | large feature and 1.64 field | 7.6643 (0.0676) | 4.5011 (0.1433) | +41.27% | 12/12 |
+
+### Accuracy and eligibility
+
+- The uninstrumented build passed every one of 1,383 distinct inputs accepted by the organizer's counterexample validator. A separate build recorded executed CUDA kernels on the same inputs. These tests reached direct FP64 pooling, cuBLAS and scalar attention refinement, split-product attention, four-step bands and FP64 evolution. The peak against scalar-order FP64 was 12.31% of tolerance. Earlier runs with different transfer choices also passed.
+- A separate 263-case archive includes all 216 targeted cases, with 76 failures and 140 passing controls on v19, plus 44 failing narrow impulses and 3 other failures selected via reference energy. Every archived case has more than 1,024 particles. The candidate passed the entire replay with peak tolerance use 57.89%. Each outcome agrees against both saved FP64 references. The targeted sampling precludes estimating a natural failure rate.
+- Both output arrays must be finite and meet `1e-6 + 1e-5 × abs(reference)` at every element. The reference checks include input fingerprints, independently computed CPU results, small bitwise comparisons with the original simulator and an FP64 GPU path. Tests also cover retained NumPy views, allocation refusal, concurrent calls, serial OpenMP and noncontiguous inputs.
+- The public evaluator passed all four cases. The first public timing runs gave 0.77 ms over 3 trials and 0.72 ms over 5 trials. These times refer to the public workload alone.
+
+### Isolating the long-trajectory change
+
+Job 6691 compared this version directly with the preceding reliability checkpoint, using the same two out-of-range values and three measured repetitions per process order. Field recovery fell from 25.7687 ms (IQR 0.2295) to 20.8061 ms (0.4083), saving 19.26%. Hotspot recovery fell from 17.0490 ms (0.2986) to 15.4401 ms (0.2560), saving 9.44%. The candidate won all 12 comparisons in each regime. Its ordinary Broad result against the preceding build was 12.0051 ms versus 11.8792 ms, with a different winner in each order. The v19 comparisons above use separate processes on the same input seeds. The time savings apply to long recoveries.
+
+The four-step tile handles odd widths and unaligned buffers with scalar loads. The rational reaction uses positive denominator coefficients on [−3, 3]. The calculated residual bound of 4.31e−17 for the coefficient fit excludes runtime arithmetic. The V100 results for 96 forced retries, including values adjacent to the interval endpoints, used at most 7.48e−9 of tolerance. The gate excludes the entire counterexample step range. Short trajectories, large values and tails use the original reaction.
+
+### Official v19 baseline and historical controls
+
+The [organizer's leaderboard](https://hkust-asc.github.io/ws26-02-perf-challenge/) recorded **11.693195 ms, rank 2** for v19 at 2026-12-26 16:11 UTC. First place was 10.781076 ms. The two results differed most in hotspot and diffusion. The organizer's private workloads, placement and timing sequence are unknown.
+
+The v18 to v19 improvement was 12.78% in the 24 alternating Broad rounds, 5.04% in fresh processes (12.0474 to 11.4401 ms) and 10.22% officially (13.024944 to 11.693195 ms). The same v18 implementation took 11.8438 ms in one paired session and 12.6098 ms in another, a 6.47% difference. Compare changes within matched sessions.
+
+In v19 development, jobs 4827–4828 saved 0.044 ms on a square field with triplet packing, while the three-field suite rose from 15.7112 to 15.9961 ms and peak tolerance use rose from 40.40% to 77.46%. This led to the initial rejection. With revised compiler settings, job 4941 measured 10.9745 ms at 24 bits, 10.9322 ms with triplets and 10.9424 ms with paired feedback. Triplets also kept more numerical headroom than feedback. Extending the 682,000 scale to localized patches later reduced the total from 10.9441 to 10.8513 ms in job 4978. Those later screens motivated restoring triplets for v19.
+
+### Decisions and trade-offs
+
+#### Accuracy, reliability and eligibility
+
+- **Counterexamples and larger inputs.** Check the scalar order on bounded cases and combine it with faster independent GPU and NumPy FP64 calculations on larger cases. Full scalar attention scales with the square of both dimensions, which limits exhaustive large-input comparison. The strict implementation matched the legacy simulator bit for bit on seven small controls. HACK_BOUNDS applies to student counterexamples only. Larger inputs remain relevant to grading.
+- **Reference selection.** Keep every targeted contact input plus every additional confirmed v19 failure in a separate immutable dataset. Storing both original inputs and generators costs 2.84 GB compressed and makes replay independent of changes in random generation. Frozen worst rows help diagnose the same defect, while unselected draws test generalization. The other passing impulse and shell inputs can be regenerated from the selection manifests.
+- **Selective attention.** Near a cancellation, a small energy error can become a large fraction of the output tolerance. For example, contact-120 reached 222.76% in the grid on v19. Check the center, axial neighbors and local negative field around each deposit during upload. Spend additional FP64 work where screening indicates risk. Score spread still matters, so the control leaves a floor even at seemingly safe sites. Concentrated deposits have a separate margin. The added CPU reads, masks, transfers and longer lists trade ordinary throughput for accuracy. A sample or neighborhood is a heuristic and gives no universal error guarantee. On 144 unseen ordinary cases, both builds passed. Maximum grid and energy percentages fell from 69.68 and 59.85 to 35.95 and 19.31 in the first integrated build.
+- **Recovery.** Distinguish attention failures from invalid fields, deposits and combined failures. Repeat precise attention while preserving independently checked diffusion for an attention-only failure. Read the original inputs again and use FP64 for grid errors or a second failure. A later grid error can therefore cause a third attempt. A separate attention check catches overflowing feature conversions during packing and drains all outstanding operations before reuse. This adds checking work to the ordinary path and saves the expensive invalid stream.
+- **Output lifetime.** Keep eight idle slots and prepare up to three spare buffers after a miss. The extra slot over the two-spare prototype covers the latest result, per-workload retention and concurrent view lifetimes in the measured workloads. The cost is higher initial latency, locked memory, and possible allocation refusal when many live views consume the shared cap. Ordinary NumPy storage remains the fallback. Eight idle slots alone still incurred timed allocation. Three spares avoided the roughly 6 ms isolated public outliers seen with two spares.
+- **Staging and range.** Standardize large-grid input on signed 24-bit values, which raises host-to-device volume by 12.5% for formerly triplet-packed values. It removes the lower range limit near 1.5375 and improves flat-field accuracy. A spatially constant quantization error has zero discrete Laplacian. Only reaction changes that offset on a uniform field. On the packing probes, peak grid tolerance use fell from 56.07% to 12.16%. Matched same-process Broad trials showed a 0.51% cost within the observed timing variation. Most moderate range exceptions now finish on the first attempt.
+- **Buffers and CPU placement.** Reuse two upload slots with eligible direct downloads, including registered alternate memory. This can reduce memory traffic at the cost of more copy events and producer synchronization. The default-memory control with the revised ring measured 11.2258 to 10.8957 ms on Broad. Page policy, actual page placement and CPU placement can differ. The solver honors the caller's affinity. Worker tracing verified 0/1, 0/4, 1/0 and 4/0 in separate runs. Cross-CCX placement produced no reliable speedup. Cross-die execution was unavailable within the worker allocation. No controller counter established saturation.
+- **Grid approximation.** The original smoothness test sent 1 of 18 Broad bands, all 18 Irregular bands and 3 of 12 Primary bands to ordinary sweeps in the initial sample. With three independent square seeds, rejected counts were 0/0/0 at D=16, 0/2/3 at D=32 and 6/6/6 at D=48 and 64. Use the refitted stages after ordinary updates and 14/22 thresholds on field magnitude and Laplacian. This admits less smooth inputs to the approximation. The more aggressive 18/30 control at smaller time steps gave inconsistent benefits. The combined algorithm keeps the full overlap, the repeated-site correction and the existing step and time guards.
+- **Measurements.** Use reversed launch orders in fresh interpreters for the main comparisons, with matching inputs, output lifetimes, memory policy and reference digests. Separate paired trials reduce session variation but allow the preceding solver to influence cache and clocks. Standalone comparisons cost more and still experience startup and machine drift. Public timing, synthetic timing and the leaderboard answer different questions. CPU and kernel diagnostics add overhead, so time uninstrumented builds. The installed software lacked Compute Sanitizer. Correctness evidence comes from actual outputs, lifetime checks and independent references.
+- **Publication.** Preserve local research checkpoints and reproducible patches based on v19. The organizer's Dec 27–28 window allowed patches to confirmed failures. The known v19 failures at the time of this v20 snapshot were outside the student bounds. The subsequent bounded failures and correction are recorded above. The measured research results have no official grading.
+
+#### Other controls and exclusions
+
+| Experiments | Reason for the decision |
+|---|---|
+| 6560–6567, 6571–6579, 6586, 6594 | Wider packing retry helped moderate exceptions, while two overflowing formats cost an extra pass. The 24-bit first attempt removes that branch. Mixing output memory policies, forcing affinity or changing ring use alone showed order effects. |
+| 6577, 6598, 6611–6615, 6623, 6631–6635 | Earlier attention and grid uploads, differently sized slots, splitting the first field segment, and deferring work gained time in isolated cases. Benefits varied by regime. A third producer and early FP32 downloads expanded on the caller both lost time. Keep two upload workers and direct FP64 output on fast links. |
+| 6581, 6600–6604, 6619, 6637, 6641, 6661, 6669 | Per-tile detection avoided some fallback work but added synchronization and extra launches. Alternative fit depths, larger groups, earlier activation, a second smoothness check, patch geometries, widths and different band counts gave small or inconsistent changes across shapes. Preserve the 16-step grouping and the measured overlap. |
+| 6596, 6602–6607, 6613–6617, 6621, 6629, 6633, 6639, 6647, 6657 | Blanket refinement improved difficult rows but raised Irregular time by 9.13% in its screen. Compensated tails, under-refinement and score-only controls exceeded tolerance. Early neighborhood flags were overwritten by a clear operation. After correcting that bug, the cheaper threshold still missed 18 impulse cases. A wider screen had less headroom or more runtime than the selected version. |
+| 6643–6645, 6651, 6653–6655, 6666 | Alternative sums, biased encoding, panel schedules and a dedicated screening worker added code or worsened other suites. A separate guarded AVX2 feature loop reduced compiler spills and kept overflow detection, adding a dedicated path for cached input. |
+| 6649, 6659, 6677 | FP64 blocking alone cost time. One early vector-load variant used a misaligned address. The corrected version checks both pointers with even row stride. A restricted four-step implementation with a rational reaction and two FP64 corrections to a reciprocal seed reduced long field recovery from 25.6052 to 20.7500 ms and long hotspot recovery from 16.8042 to 15.3979 ms in isolation. Blocking adds halo work and register pressure. The approximation trades bitwise agreement for speed in its calibrated range. |
+| 6681 | Splitting selected-key refinement into thirds to overlap it with downloads increased Broad time 2.39% in isolation. With the reliability changes it saved 0.20% against the previous checkpoint and cost 0.68% on Irregular. Keep the single launch. |
+| 6683 | Reducing refinement on rows with lower query spread left 1.87% headroom in the most accurate trial, with slower results on all three original suites. The two more aggressive variants each failed two narrow impulse cases. |
+| 6685, 6687 | Host-side timestamps add overhead, and the original trace stopped at the first new suite. Warp compaction increased Broad by 1.03%. Interleaving two rows in each bitmap cut 1.10% on Broad and 1.89% on Primary but cost 0.73% on Irregular. Retain the four-row format. |
+
+The measurement bundle records each individual screen, candidate failure count, peak error and timing spread. Each raw job log identifies the specific build and all checked inputs. Repeated failures in these logs can refer to the same frozen inputs.
 
 ## v19 experiments
-
-The Dec 26 16:11 UTC leaderboard recorded **11.693195 ms, rank 2**
-for v19. The official time fell 10.22% from v18's 13.024944 ms.
-The measurements below include transfers and synchronization.
-[Official leaderboard](https://hkust-asc.github.io/ws26-02-perf-challenge/)
 
 ### Three-workload checkpoint
 
@@ -853,7 +1015,7 @@ For 16,384 particles, 64 features and 8,192 sensitive rows, a blanket
 
 ## Public timing variability
 
-The [public runs](README.md#public-results) used the same v12 sources
+The [public runs](README.md#earlier-v12-public-results) used the same v12 sources
 in separately compiled libraries. Job 3716 measured one five-trial
 median of 1.38 ms. Job 3766 took the median of ten such scores, giving
 0.82 ms. Job 3820 repeated the latter result across four processes.
