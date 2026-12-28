@@ -1,18 +1,17 @@
 # Benson-mk — LegacyFlow
 
-**Post-deadline v23 checkpoint.** Ordered scalar recovery passed
-6,850 checked full calls on V100. The D=88 cancellation case fell from
-1.1408 to 0.8358 ms compared with v22. At D=128 with 257 nonzero
-coefficients, the time fell from 3.4150 to 0.2744 ms. Synthetic Broad
-measured 11.6311 ms versus 11.6348 ms for v22. The official **11.700083 ms**
+**Post-deadline v24 checkpoint.** The ordered FP64 path passed 5,296
+checked calls. At N=1,024 and D=128 with 513 nonzero coefficients, the
+full solve fell from 202.9562 to 2.1383 ms versus v23. The synthetic Broad
+median measured 11.5811 ms against 11.7301 ms for v23. The official **11.700083 ms**
 belongs to the submitted correction `c356a3f`.
-[Measurements, accuracy and trade-offs](REVIEW.md#v23-ordered-metric-plan)
+[Measurements, accuracy and trade-offs](REVIEW.md#v24-ordered-fp64-slices)
 
 The correction window ended at 00:00 HKT on 29 December 2026.
 This research update follows that cutoff. Organizer acceptance and
 regrading are unconfirmed.
 The public evaluator passed all four cases on a 150 W V100 PCIe ×16.
-The public benchmark medians were **0.71 ms** over 3 trials and **0.79 ms** over 5 trials.
+The public benchmark medians were **0.70 ms** over 3 trials and **0.70 ms** over 5 trials.
 [Original pooling correction](REVIEW.md#fp64-pooling-correction) ·
 [Checkpoint history and trade-offs](REVIEW.md)
 
@@ -38,10 +37,11 @@ Python entry point uses `ctypes` and returns two FP64 NumPy arrays.
   guarded diffusion. Grid or combined failures trigger full FP64 recovery
   using the original arrays.
 - **Scalar recovery** accumulates sensitive rows with Neumaier correction.
-  For up to 128 features, the CPU lists at most 512 nonzero metric
-  positions in row-major order. Each GPU block computes the rounded
-  query products once for all keys. Empty lists, denser metrics and
-  unsupported ranges use the full scalar loop.
+  For up to 128 features, the CPU lists nonzero metric positions in
+  row-major order. Each GPU block computes the rounded query products
+  in slices of up to 512 and reuses them across keys. Longer lists use
+  transposed keys when available. The full scalar loop covers empty
+  lists, unsupported dimensions and out-of-range values.
 - **Diffusion** uses eight-step FP32 sweeps on eligible fields. After
   an initial sequence of ordinary updates, smooth bands can use an
   eight-stage approximation to 16 updates. With many writes concentrated

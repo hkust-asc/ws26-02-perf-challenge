@@ -123,6 +123,33 @@ struct Staging {
     ~Staging() { clear(); }
 };
 
+// The first slice travels in the launch parameters. Longer lists use
+// a separate suffix whose host storage outlives asynchronous transfers.
+struct SparseMetric {
+    static constexpr int max_width = 128;
+    static constexpr int capacity = 512;
+    static constexpr int max_tail = max_width * max_width - capacity;
+
+    uchar2 entries[capacity];
+    const uchar2* tail;
+    int count;
+};
+
+SparseMetric metric_positions(const double* matrix, int d, uchar2* tail) {
+    SparseMetric plan{};
+    if (d > SparseMetric::max_width) return plan;
+    for (int a = 0; a < d; ++a) {
+        for (int b = 0; b < d; ++b) {
+            if (matrix[a*d+b] == 0.) continue;
+            uchar2 position = make_uchar2(a, b);
+            int k = plan.count++;
+            if (k < SparseMetric::capacity) plan.entries[k] = position;
+            else tail[k - SparseMetric::capacity] = position;
+        }
+    }
+    return plan;
+}
+
 // Reuse storage and CUDA handles within one calling thread. Every invocation
 // uploads fresh inputs and writes into new NumPy arrays.
 struct Workspace {
@@ -143,6 +170,7 @@ struct Workspace {
     cublasHandle_t blas = nullptr;
     double* data = nullptr;
     size_t capacity = 0;
+    uchar2 metric_tail[SparseMetric::max_tail];
     Staging staging;
 
     void initialize() {
@@ -271,30 +299,6 @@ __global__ void check_scale(const double* p, int n, int d, double factor,
         atomicMax(largest_norm2, static_cast<unsigned long long>(__double_as_longlong(norm2)));
 }
 
-// Supply the scalar retry with the metric positions once per launch.
-// Both indices fit in a byte. A dense metric uses the original loops.
-struct SparseMetric {
-    static constexpr int capacity = 512;
-    uchar2 entries[capacity];
-    int count;
-};
-
-SparseMetric metric_positions(const double* matrix, int d) {
-    SparseMetric plan{};
-    if (d > 128) return plan;
-    for (int a = 0; a < d; ++a) {
-        for (int b = 0; b < d; ++b) {
-            if (matrix[a*d+b] == 0.) continue;
-            if (plan.count == SparseMetric::capacity) {
-                plan.count = 0;
-                return plan;
-            }
-            plan.entries[plan.count++] = make_uchar2(a, b);
-        }
-    }
-    return plan;
-}
-
 // Check the actual pooled norm before spending time on sensitive rows.
 // The weights have a common scale within each row.
 __global__ void refine_pool(const unsigned long long* largest_norm2, double* weights,
@@ -302,7 +306,7 @@ __global__ void refine_pool(const unsigned long long* largest_norm2, double* wei
                             const double* p, const double* m, int n, int d,
                             double metric_norm2, double factor, DepositBudget budget,
                             const double* key_norms, int base,
-                            const __grid_constant__ SparseMetric plan) {
+                            const __grid_constant__ SparseMetric plan, const double* transposed) {
     if (!*largest_norm2) return;
     double* pooled = sums + size_t(blockIdx.x) * d;
     double norm2 = 0;
@@ -368,38 +372,55 @@ __global__ void refine_pool(const unsigned long long* largest_norm2, double* wei
     __shared__ double factors[SparseMetric::capacity];
     __shared__ int columns[SparseMetric::capacity];
     int length = max_norm2 <= fast_norm2_limit && isfinite(metric_norm2) ? plan.count : 0;
-    if (length) {
-        for (int k = threadIdx.x; k < length; k += threads) {
-            uchar2 pos = plan.entries[k];
-            columns[k] = pos.y;
-            factors[k] = __dmul_rn(query[pos.x], m[pos.x*d + pos.y]);
-        }
-        __syncthreads();
-    }
-
     double largest = -INFINITY;
-    for (int j = threadIdx.x; j < n; j += threads) {
-        if (row[j] < cutoff) {
-            row[j] = -INFINITY;
-            continue;
-        }
-        double acc = 0;
-        if (length) {
-            const double* key = p + size_t(j)*d;
-            for (int k = 0; k < length; ++k) {
-                double product = __dmul_rn(factors[k], key[columns[k]]);
-                acc = __dadd_rn(acc, product);
+    if (length) {
+        // A later slice resumes the unscaled partial sum. Only the first
+        // slice reads the original weight, and only the last scales it.
+        constexpr int capacity = SparseMetric::capacity;
+        const double* keys = transposed ? transposed : p;
+        int key_stride = transposed ? 1 : d;
+        int feature_stride = transposed ? n : 1;
+        for (int offset = 0; offset < length; offset += capacity) {
+            int size = min(capacity, length - offset);
+            if (offset) __syncthreads();
+            for (int k = threadIdx.x; k < size; k += threads) {
+                uchar2 pos = offset ? plan.tail[offset - capacity + k] : plan.entries[k];
+                columns[k] = pos.y * feature_stride;
+                factors[k] = __dmul_rn(query[pos.x], m[pos.x*d + pos.y]);
             }
-        } else {
+            __syncthreads();
+            for (int j = threadIdx.x; j < n; j += threads) {
+                if (offset ? row[j] == -INFINITY : row[j] < cutoff) {
+                    row[j] = -INFINITY;
+                    continue;
+                }
+                const double* key = keys + size_t(j) * key_stride;
+                double acc = offset ? row[j] : 0.;
+                for (int k = 0; k < size; ++k)
+                    acc = __dadd_rn(acc, __dmul_rn(factors[k], key[columns[k]]));
+                if (offset + size == length) {
+                    acc /= sqrt(double(d));
+                    largest = fmax(largest, acc);
+                }
+                row[j] = acc;
+            }
+        }
+    } else {
+        for (int j = threadIdx.x; j < n; j += threads) {
+            if (row[j] < cutoff) {
+                row[j] = -INFINITY;
+                continue;
+            }
+            double acc = 0.;
             for (int a = 0; a < d; ++a) {
                 for (int b = 0; b < d; ++b) {
                     double term = __dmul_rn(query[a], m[a*d+b]);
                     acc = __dadd_rn(acc, __dmul_rn(term, p[size_t(j)*d+b]));
                 }
             }
+            row[j] = acc / sqrt(double(d));
+            largest = fmax(largest, row[j]);
         }
-        row[j] = acc / sqrt(double(d));
-        largest = fmax(largest, row[j]);
     }
     largest = block_reduce<true>(largest);
     double total = 0;
@@ -2547,7 +2568,14 @@ Failure run(Workspace& ws, const double* host_p, const double* host_m, const dou
     // With deferred selection, the attention and field buffers are
     // both live at the start of the first background band.
     size_t split_offset = background ? attention : 0;
-    size_t scratch = std::max(attention, split_offset + 2 * band_size);
+    // Reserve room after the key norms for at most 31 KiB of positions.
+    // The following band computation can reuse all attention scratch.
+    size_t tail_bytes = 0;
+    if (!tensor && !width && !grouped && n && d <= SparseMetric::max_width &&
+        metric > SparseMetric::capacity)
+        tail_bytes = (metric - SparseMetric::capacity) * sizeof(uchar2);
+    size_t tail_words = (tail_bytes + sizeof(double) - 1) / sizeof(double);
+    size_t scratch = std::max(attention + tail_words, split_offset + 2 * band_size);
     // Pad the overflow flag to keep the score matrix aligned.
     size_t fields = diffuse ? 2*cells : 0;
     if (compact || fused) fields += 128 / sizeof(double);
@@ -2811,8 +2839,15 @@ Failure run(Workspace& ws, const double* host_p, const double* host_m, const dou
                 pad_values<<<n/8, dim3(32, 8), 0, stream>>>(p, padded, d, panel);
                 values = padded;
             }
-            SparseMetric positions;
-            if (!tensor) positions = metric_positions(host_m, d);
+            SparseMetric positions{};
+            if (!tensor) positions = metric_positions(host_m, d, ws.metric_tail);
+            if (positions.count > SparseMetric::capacity) {
+                int extra_count = positions.count - SparseMetric::capacity;
+                auto* suffix = reinterpret_cast<uchar2*>(scores + attention);
+                check(cudaMemcpyAsync(suffix, ws.metric_tail, extra_count * sizeof(uchar2),
+                                      cudaMemcpyHostToDevice, stream));
+                positions.tail = suffix;
+            }
             for (int base = 0; base < n; base += rows) {
                 int count = std::min(rows, n - base);
                 size_t first = size_t(base) * d;
@@ -2851,9 +2886,22 @@ Failure run(Workspace& ws, const double* host_p, const double* host_m, const dou
                                       &one, p, d, scores, n, &zero, sums+first, d));
                 }
                 if (!tensor) {
+                    const double* transposed = nullptr;
+                    if (positions.tail) {
+                        // Fused scoring already has feature-major keys. In a
+                        // single tile, all reads of Q precede this transpose.
+                        // A later tile still needs Q, so keep its original keys.
+                        if (fused) {
+                            transposed = extra;
+                        } else if (rows == n) {
+                            transpose_features<<<(n+threads-1)/threads, threads, 0, stream>>>(
+                                p, q, n, d, d);
+                            transposed = q;
+                        }
+                    }
                     refine_pool<<<count, threads, 0, stream>>>(
                         largest_norm2, scores, sums+first, energy+base, p+first, p, m, n, d,
-                        metric_norm2, factor, budget, scores + attention - n, base, positions);
+                        metric_norm2, factor, budget, scores + attention - n, base, positions, transposed);
                 }
             }
         }

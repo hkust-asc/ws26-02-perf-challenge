@@ -11,6 +11,74 @@ The original v20 experiments predated the discovery of the bounded pooling failu
 [v14 experiments](#v14-experiments) · [v13 measurements](#matched-measurements) ·
 [Public timing variability](#public-timing-variability) · [v12 implementation](#v12-implementation-details)
 
+## v24 ordered FP64 slices
+
+On a V100 PCIe ×16, v24 reduced the full solve for N=1,024, D=128 with 513 nonzero coefficients from **202.9562 to 2.1383 ms** (94.9×) relative to local v23 (`19f7d39`). With 15,360 coefficients the same dimensions went from **202.9532 to 34.6115 ms** (5.86×). These inputs force recovery. On the synthetic Broad trio, v24 took **11.5811 ms** versus 11.7301 ms for v23, 1.27% lower. Only the submitted compensation (`c356a3f`) has the 11.700083 ms official grade recorded on Dec 28.
+
+### Numerical mechanism and cost
+
+The scalar refinement path in v23 inspected up to 512 nonzero coefficients and switched to the full D² loop when it found one more. V24 visits every nonzero position in row-major order up to D=128. Blocks stage at most 512 rounded query products at once. A later slice resumes each key's unscaled FP64 sum. The original weight test runs once, scaling and maximum reduction take place only after the last term, and compensated pooling follows the same final weights. The full loop remains available for an empty list, larger dimensions and the existing magnitude checks.
+
+Column-major keys make adjacent threads read adjacent features of different particles. Fused scoring already holds this layout. A single projection panel can reuse Q after the last score calculation. Several nonfused panels need Q again and keep the original stride. This adds a branch, a possible transpose, synchronization per slice, a host scan and an upload for longer lists. Each calling thread keeps a 31 KiB host suffix so asynchronous copies have stable storage. Eligible attention can reserve up to 31 KiB more device scratch, reused for later grid work. A call can pay for setup even if no query qualifies for recovery. The largest percentage regression was on `d24`, which went from 0.5917 to 0.6787 ms (14.72% more time).
+
+### Correctness
+
+- Across all candidate jobs **5,296 ratio-checked full solves passed**. The largest observed error was **65.12%** of the elementwise limit `1e-6 + 1e-5 * abs(reference)`. This count includes repeats, retries exercised by input selection, warmups and timing runs. The direct evaluator results below are separate. The observed maximum is specific to these cases.
+- Job 6914 passed 2,968 checks. These include 193 bounded pooling inputs, 1,383 prior legal controls, 82 sparse and 62 capacity probes, 27 paired-coefficient inputs, 84 density inputs, 12 projection-layout inputs, 862 further stress calls and 263 extended replays. The 193 include all 87 known legal v19 losses. The larger archive includes 123 v19 losses, including 76 in the original 216-case contact family.
+- Of the 84 new support cases, 78 satisfy student bounds and six extend to D=129. Three used the original simulator, 69 used FP64 scalar order and 12 used a repeated-query reduction. Of 12 new layout probes seven satisfy student bounds. The largest ones cross 8,192 rows. Matching pairs of exactly opposite terms make the ordered score reduction tractable. Separate full calculations cross-check small controls. Source and expected arrays are archived.
+- Both public runs passed all four cases. The public benchmark median was 0.70 ms on three trials (0.69–0.73) and 0.70 ms on five (0.66–0.72). The independent build in job 6913 used the same seven inputs and passed the original simulator's D=88 verifier on a PCIe ×4 V100. All speed comparisons below use PCIe ×16.
+
+### Matched full calls
+
+Jobs 6917 and 6919 used 150 W Tesla V100 PCIe ×16, four vCPUs and 8 GiB. CPU places were 0, 4, 1, 5 with memory bound to node 0. Each process warmed each workload once and timed three sums of three fresh-input calls including all transfers, selection, retries and synchronization. Four seed groups ran in both launch orders. Each comparison uses eight pairs of fresh processes. Times show medians of process medians and interquartile ranges. Positive savings denote shorter elapsed time. The 95% resampling intervals use 5,000 draws of entire seed groups and have limited precision with four groups.
+
+The control labels `host23`, `comp21` and `v19` correspond to local v23, the submitted correction and the prior best submission. Ordinary runs keep the previous return through the next solve. Retain 1 additionally holds all three warmup results. Retain 2 keeps the latest result for each workload. The synthetic and public inputs serve different purposes from the organizer's private set.
+
+| Baseline | Synthetic suite | Pairs | Control ms (IQR) | Candidate ms (IQR) | Time saved | Wins | 95% interval, saved time |
+|---|---|---:|---:|---:|---:|---:|---:|
+| host23 | Broad | 8 | 11.7301 (0.2002) | 11.5811 (0.1339) | +1.27% | 6 | -0.06% to +2.31% |
+| host23 | Irregular | 8 | 13.4774 (0.0877) | 13.4994 (0.1210) | -0.16% | 6 | -0.51% to +0.30% |
+| host23 | Primary | 8 | 9.8591 (0.2052) | 9.7175 (0.1070) | +1.44% | 6 | +0.76% to +2.23% |
+| host23 | Stretch | 8 | 15.7183 (0.3018) | 15.8305 (0.2928) | -0.71% | 4 | -1.62% to +1.13% |
+| host23 | Varied | 8 | 12.2625 (0.2744) | 12.2577 (0.0523) | +0.04% | 4 | -1.05% to +2.15% |
+| host23 | Broad (retain 1) | 8 | 11.7176 (0.1320) | 11.5949 (0.0828) | +1.05% | 4 | -0.26% to +1.53% |
+| host23 | Broad (retain 2) | 8 | 11.6454 (0.2496) | 11.7009 (0.1817) | -0.48% | 4 | -1.92% to +1.08% |
+| comp21 | Broad | 8 | 11.4276 (0.0641) | 11.6328 (0.1853) | -1.80% | 1 | -2.87% to -0.52% |
+| comp21 | Irregular | 8 | 13.0976 (0.1677) | 13.6273 (0.1097) | -4.04% | 0 | -5.43% to -3.43% |
+| comp21 | Primary | 8 | 9.4454 (0.1787) | 9.6886 (0.2067) | -2.57% | 1 | -4.05% to -0.99% |
+| v19 | Broad | 8 | 11.4183 (0.0939) | 11.6840 (0.1326) | -2.33% | 1 | -3.11% to -1.33% |
+| v19 | Irregular | 8 | 13.1734 (0.1642) | 13.5144 (0.0975) | -2.59% | 0 | -3.40% to -1.64% |
+| v19 | Primary | 8 | 9.4222 (0.0907) | 9.7909 (0.1996) | -3.91% | 0 | -4.05% to -3.74% |
+
+| Broad control | Retain | Time saved with control first | Time saved with candidate first |
+|---|---:|---:|---:|
+| host23 | 0 | +1.11% | +0.62% |
+| host23 | 1 | +1.09% | +0.64% |
+| host23 | 2 | -0.38% | -0.20% |
+| comp21 | 0 | -2.42% | -1.12% |
+| v19 | 0 | -1.40% | -3.01% |
+
+In a separate alternating, same-process control, v24 won 18 of 36 Broad rounds. It measured 11.7294 ms (IQR 0.2975) in first position and 11.2892 ms (IQR 0.2052) in second. The fresh Broad interval spans zero, so the ordinary throughput change remains uncertain. The paired fresh-process Broad comparison with the submitted correction measured 1.80% higher elapsed time. With v19 it was 2.33% higher.
+
+### High-density scalar recovery
+
+Job 6917 ran four processes per solver in alternating launch order. Each process warmed each input and timed three full solves. The range and IQR describe process medians. A ratio above one is faster. This family deliberately combines cancellation with a controlled number of nonzero metric entries.
+
+| Input | Control ms (IQR) | Candidate ms (IQR) | Speedup | Candidate range in ms | Peak tolerance used |
+|---|---:|---:|---:|---:|---:|
+| N=256, D=44, 513 nonzero | 1.1908 (0.0095) | 0.3245 (0.0111) | 3.670× | 0.3082–0.3400 | 3.682% |
+| N=257, D=44, 1,024 nonzero | 1.2471 (0.0028) | 0.4430 (0.0057) | 2.815× | 0.4331–0.4545 | 3.894% |
+| N=257, D=64, 1,025 nonzero | 3.8039 (0.0047) | 0.5675 (0.0044) | 6.702× | 0.5552–0.5688 | 0.2081% |
+| N=511, D=64, 1,536 nonzero | 13.5115 (0.0082) | 1.1624 (0.0094) | 11.624× | 1.1312–1.1668 | 14.67% |
+| N=512, D=88, 2,049 nonzero | 21.1349 (0.0096) | 1.5159 (0.0263) | 13.942× | 1.4596–1.5358 | 17.54% |
+| N=513, D=88, 3,072 nonzero | 21.9235 (0.0157) | 2.5202 (0.0082) | 8.699× | 2.4922–2.5243 | 4.539% |
+| N=768, D=97, 4,096 nonzero | 42.7488 (0.9676) | 6.0459 (0.0475) | 7.071× | 5.9708–6.0852 | 3.653% |
+| N=1023, D=97, 5,120 nonzero | 77.2754 (0.0222) | 12.2832 (0.0857) | 6.291× | 12.1533–12.3376 | 52.99% |
+| N=1024, D=128, 513 nonzero | 202.9562 (0.2999) | 2.1383 (0.0182) | 94.917× | 2.1224–2.1646 | 48.61% |
+| N=1024, D=128, 1,025 nonzero | 203.0630 (3.3556) | 3.1491 (0.0286) | 64.483× | 3.1013–3.1601 | 29.99% |
+| N=1024, D=128, 8,192 nonzero | 203.0563 (0.0146) | 18.4909 (0.1215) | 10.981× | 18.2879–18.6673 | 48.12% |
+| N=1024, D=128, 15,360 nonzero | 202.9532 (0.0174) | 34.6115 (0.3653) | 5.864× | 34.1784–35.0580 | 61.73% |
+
 ## v23 ordered metric plan
 
 V23 accelerates the scalar FP64 recovery in local v22 (`87d86a3`). It passes **6,850 ratio-checked full calls**, including warmups, repeats and re-entry. Peak use of the contest tolerance was **65.12%** across both outputs. At 257 nonzero coefficients and D=128, the full solve took 0.2744 ms versus 3.4150 ms for v22. On the original D=88 cancellation case it took 0.8358 ms versus 1.1408 ms. The synthetic Broad median was **11.6311 ms** versus 11.6348 ms for v22, 0.03% lower in this comparison. The sub-10 ms target is still open.
