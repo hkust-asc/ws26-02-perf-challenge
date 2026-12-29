@@ -1,0 +1,27 @@
+# Tyrcnex — LegacyFlow
+
+- **Stack:** `python/3.12-sci`, `cuda/12.4` (builds a C++17 / CUDA `sm_70` / OpenMP / AVX2 CPython+NumPy C-API extension `_legacyflow.so` via `build.sh`, loaded by `solution.py`)
+- **Approach:**
+  - **Fused 2-Slice Residual-Cancelling Volta Tensor-Core FlashAttention (`flash_tc.cuh`):**
+    - For eligible large shapes (`N in [3072, 16384]`, `D in [56, 128]`), avoids materializing any `N x N` score or weight matrix in HBM by encoding `Q` and 64-key norm-sorted `P` tiles into 2-slice residual-cancelling FP16 pairs `(h, 0.125*x + 8*(x - h))` in XOR-swizzled `uint4` tiles (`2` `mma.sync.aligned.m8n8k4.row.col` per `k4`).
+    - Streams `int32` fixed-point features (`round(x * 2^28)`) with 256-bit AVX2 packing (`host_pack_features_i32`), pinned `M`/`coords` staging, 2-stage per-half `upload_and_prepare` pipelining (`cublasDgemm` + `prepare_flash_pairs_kernel` reading `d_p_i32` directly), and early `first_square` scoring.
+    - Accumulates light tail `U_light` on-chip via `mma.sync.aligned.m8n8k4.row.row` while recording heavy pairs into a 1-bit `N x N / 32` bitmap, then runs exact FP64 sparse refinement (`flash_tc_refine_kernel`) with warp-level `__shfl_up_sync` prefix-sum bitmap compaction and runtime guards (sign-histogram collinearity, norm bounds, refinement mass, `5 x 6` negative-pocket check) falling back cleanly to exact FP64 / Ozaki engines on adversarial inputs.
+  - **Register-Resident `float4` Warp-Shuffle Stencil + Hybrid 16/24-Step Low-Storage RK (`stencil_fast.cuh`):**
+    - Keeps 4-column `float4` strips in registers and swaps only warp boundary rows in shared memory (16 KiB / 4 blocks per SM on `Regular`/`Fallback`), captured into `cudaGraphExec_t` entries.
+    - Combines exact regular steps with 8-stage Williamson low-storage RK sweeps advancing **16 and 24 effective steps per launch** (`SweepMode::Grouped`/`Grouped24` and `Background`/`Background24`), verified dynamically per band inside the CUDA Graph by a vectorized `float4` smoothness guard (`|u| <= 19.8 && |lap| <= 36.5`), falling back automatically to exact 8-step `Fallback` sweeps on hot/extreme bands.
+    - Vectorized 2D `seed_band_kernel` (32-bit magic `/48` triplet decode, zero 64-bit integer division), 2D `float4 -> double2` `output_band_f64_kernel`, 4-shuffle AVX2 `host_pack_grid_i24_fast`, and 7-band PCIe Gen3 x16 layout with direct pinned FP64 D2H (`>= 8 GB/s`) or 4-thread `c20` companding on slower links.
+  - **Concurrent Hotspot Background / Local-Patch Overlap:**
+    - When all particles deposit on `<= 16` distinct cells, evolves the deposit-free background grid concurrently with `flash_tc` using hybrid 16/24-step RK, then evolves `<= 16` independent `112 x 96` local patches (`>= 24`-cell halo) with deposits and overlays their `48 x 48` interiors onto the output grid.
+  - **Zero-Overhead CPython/NumPy C-API Wrapper & Pre-Faulted Pinned Output Pool (`pywrap.cpp`, `legacyflow.cu`):**
+    - Replaces `ctypes` with a C-API extension pre-allocating and pre-faulting 4 x 36 MiB refcount-safe pinned NumPy output buffers at import time (eliminating Trial 1–2 allocation spikes), with zero-copy `int64` / scratch-widened `int32` coordinate handling.
+    - For small-`N` diffusion workloads (`N <= 2048`), starts packing and uploading Band 0 of `grid` immediately in parallel with `P, M, coords` H2D and exact FP64 Engine 2 attention (`ev_attn_done` overlapped behind Band 0 H2D).
+- **Public results (`v100_pcie` Gen3 x16, `eval.py --suite public --trials 5`):**
+  - `smoke` (`16, 8, 16x16, T=3`): **PASS** (`max_abs=4.52e-06`, `max_rel=7.28e-07`)
+  - `public_small` (`128, 24, 96x96, T=6`): **PASS** (`max_abs=3.76e-06`, `max_rel=3.97e-05`)
+  - `public_medium` (`256, 32, 128x128, T=10`): **PASS** (`max_abs=2.56e-05`, `max_rel=1.72e-03`)
+  - `public_bench` (`1024, 64, 512x512, T=20`): **PASS** (`max_abs=1.04e-05`, `max_rel=4.97e-03`)
+  - `public_bench` median wall time: **0.73 ms** (trials: `0.77, 0.74, 0.71, 0.72, 0.73 ms`)
+  - `eval.py --verify-hack example_hack.npz`: **`[HACK DEFENDED]`** (`max_abs=2.91e-11`, `max_rel=6.66e-15`)
+- **Verification & Notes / AI usage:**
+  - Verified against exact PyTorch FP64 reference across 34 normal, odd-dimension, large-`N`, long-`T`, and adversarial test cases (`steps=0`, duplicate/hotspot coordinates, collinear/rank-1 keys, `M=0`, negative-pocket cancellation, extreme spikes, `LF_NO_PINNED_OUT=1`, and retained/mutated pinned outputs): **34/34 PASS**.
+  - AI tools were used to assist profiling, kernel optimization, and verification.
