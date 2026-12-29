@@ -1,0 +1,6 @@
+- **Environment**: `python/3.12-sci` + `gcc/13` + `cuda/12.4`
+- **Changes**:
+  - Phase 1: Used `cuBLAS` (`cublasDgemm`) to compute `(P @ M) @ P.T / sqrt(D)` and `A @ P` with zero-copy row-major transpose, plus an FP64 `softmax` kernel with warp-shuffle reduction (`__shfl_xor_sync`).
+  - Phase 2: Used V100 native FP64 `atomicAdd` to accumulate particle energy into the grid, handling duplicate coordinates correctly.
+  - Phase 3: Wrote a shared-memory tiled (`32×8` + 1 halo) fused 2D 5-point periodic-boundary stencil kernel with ping-pong double buffering, removing `roll` overhead.
+- **Note / AI tools:** AI assisted with CUDA kernels and the `ctypes` interface. Passed `--verify-hack`.
