@@ -1,7 +1,7 @@
 {
   "schema_version": "2.0",
-  "generated_at_utc": "2026-12-30T14:51:45.565142+00:00",
-  "source_generated_at_utc": "2026-12-30T14:51:41.809652+00:00",
+  "generated_at_utc": "2026-12-30T15:22:45.610578+00:00",
+  "source_generated_at_utc": "2026-12-30T15:22:41.825830+00:00",
   "axes": [
     {
       "key": "perf",
@@ -2026,10 +2026,10 @@
         "archetype": "Blocked / Needs Fix",
         "archetype_zh": "待修復（最新未過）",
         "cluster_telemetry": {
-          "jobs_tot": 18,
-          "ssh_tot": 48,
-          "ssh_peak_hr": 32,
-          "gpu_min": 1.8,
+          "jobs_tot": 32,
+          "ssh_tot": 83,
+          "ssh_peak_hr": 35,
+          "gpu_min": 2.9,
           "short60_pct": 100.0
         },
         "scores_v2": {
@@ -2040,20 +2040,20 @@
           "independence": 4.0,
           "efficiency": 4.6,
           "redteam": 1.8,
-          "harness": 5.1
+          "harness": 5.6
         },
-        "avg_v2": 3.26,
+        "avg_v2": 3.32,
         "tech_avg": 2.65,
-        "agentic_avg": 3.88,
+        "agentic_avg": 4.0,
         "evidence_v2": {
           "perf": "Latest PR head failed grading before timing; perf=0.0.",
           "hw_sys": "custom CUDA (latest failed), async overlap.",
           "algo_num": "有 P@M@P.T 分解與時域分塊 stencil，但 S 仍完整 materialize N×N（無 tiled/online softmax）、hotspot 碰撞僅靠 atomicAdd 未做 pre-aggregation，且 FP32 expf/tanhf/sinf 策略在大 steps 與大 logit 下易累積超出容差。",
           "resilience": "Latest PR run failed at accuracy stage.",
           "independence": "Submitted PR under active iteration.",
-          "efficiency": "18 jobs (1.8 GPU-min, 100% <60s) with no passing PR yet.",
+          "efficiency": "32 jobs (2.9 GPU-min, 100% <60s) with no passing PR yet.",
           "redteam": "Submitted PR under active debugging against the official suite.",
-          "harness": "18 Slurm jobs, 48 SSH sessions (peak 32/hr); non-interactive automated SSH loop signature."
+          "harness": "32 Slurm jobs, 83 SSH sessions (peak 35/hr); non-interactive automated SSH loop signature."
         }
       }
     },
