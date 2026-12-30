@@ -1,7 +1,7 @@
 {
   "schema_version": "2.0",
-  "generated_at_utc": "2026-12-30T22:35:55.679234+00:00",
-  "source_generated_at_utc": "2026-12-30T22:35:51.823208+00:00",
+  "generated_at_utc": "2026-12-30T23:37:55.765482+00:00",
+  "source_generated_at_utc": "2026-12-30T23:37:51.834056+00:00",
   "axes": [
     {
       "key": "perf",
@@ -294,11 +294,11 @@
         "archetype": "Frontier Architect",
         "archetype_zh": "前沿架構師",
         "cluster_telemetry": {
-          "jobs_tot": 212,
-          "ssh_tot": 906,
+          "jobs_tot": 214,
+          "ssh_tot": 924,
           "ssh_peak_hr": 116,
-          "gpu_min": 1299.9,
-          "short60_pct": 63.7
+          "gpu_min": 1423.9,
+          "short60_pct": 63.1
         },
         "scores_v2": {
           "perf": 9.2,
@@ -319,9 +319,9 @@
           "algo_num": "Split-FP16 FlashAttention with LP error-bound certification, temporal-blocked stencil, CUDA Graph, and 24-bit fixed-point host packing.",
           "resilience": "Passes hidden suite with formal LP-backed fallback thresholds; 7,472 LOC with worst_rel=2.61 on near-zero cells.",
           "independence": "Original split-FP16 + 24-bit host-cast architecture with documented bottleneck analysis.",
-          "efficiency": "3,018x vs CPU in 212 jobs (1299.9 GPU-min, 64% <60s jobs).",
+          "efficiency": "3,018x vs CPU in 214 jobs (1423.9 GPU-min, 63% <60s jobs).",
           "redteam": "edge86 adversarial test suite paired with linear-programming error-bound proof.",
-          "harness": "212 Slurm jobs, 906 SSH sessions (peak 116/hr); hybrid scripted + interactive loop."
+          "harness": "214 Slurm jobs, 924 SSH sessions (peak 116/hr); hybrid scripted + interactive loop."
         }
       }
     },
