@@ -1,7 +1,7 @@
 {
   "schema_version": "2.0",
-  "generated_at_utc": "2026-12-30T15:22:45.610578+00:00",
-  "source_generated_at_utc": "2026-12-30T15:22:41.825830+00:00",
+  "generated_at_utc": "2026-12-30T15:33:15.683596+00:00",
+  "source_generated_at_utc": "2026-12-30T15:33:11.834272+00:00",
   "axes": [
     {
       "key": "perf",
@@ -2021,39 +2021,39 @@
         "speedup_vs_cpu": null,
         "worst_rel": 153994.64636011582,
         "regimes_ms": null,
-        "code_lines": 532,
+        "code_lines": 538,
         "native_files_count": 1,
         "archetype": "Blocked / Needs Fix",
         "archetype_zh": "待修復（最新未過）",
         "cluster_telemetry": {
-          "jobs_tot": 32,
-          "ssh_tot": 83,
-          "ssh_peak_hr": 35,
-          "gpu_min": 2.9,
+          "jobs_tot": 33,
+          "ssh_tot": 86,
+          "ssh_peak_hr": 38,
+          "gpu_min": 3.1,
           "short60_pct": 100.0
         },
         "scores_v2": {
           "perf": 0.0,
           "hw_sys": 5.0,
-          "algo_num": 3.4,
+          "algo_num": 4.7,
           "resilience": 2.2,
           "independence": 4.0,
           "efficiency": 4.6,
           "redteam": 1.8,
           "harness": 5.6
         },
-        "avg_v2": 3.32,
-        "tech_avg": 2.65,
+        "avg_v2": 3.49,
+        "tech_avg": 2.98,
         "agentic_avg": 4.0,
         "evidence_v2": {
           "perf": "Latest PR head failed grading before timing; perf=0.0.",
           "hw_sys": "custom CUDA (latest failed), async overlap.",
-          "algo_num": "有 P@M@P.T 分解與時域分塊 stencil，但 S 仍完整 materialize N×N（無 tiled/online softmax）、hotspot 碰撞僅靠 atomicAdd 未做 pre-aggregation，且 FP32 expf/tanhf/sinf 策略在大 steps 與大 logit 下易累積超出容差。",
+          "algo_num": "具備 P@M@P.T 分解、temporal blocking（每 chunk 4 步、共用記憶體 halo）與 duplicate-safe scatter，但 S 仍完整具體化且 softmax 需 3 遍掃描 N×N FP64 矩陣，hotspot 情境僅靠 `atomicAdd` 無前聚合/去重，chunk 半徑偏保守。",
           "resilience": "Latest PR run failed at accuracy stage.",
           "independence": "Submitted PR under active iteration.",
-          "efficiency": "32 jobs (2.9 GPU-min, 100% <60s) with no passing PR yet.",
+          "efficiency": "33 jobs (3.1 GPU-min, 100% <60s) with no passing PR yet.",
           "redteam": "Submitted PR under active debugging against the official suite.",
-          "harness": "32 Slurm jobs, 83 SSH sessions (peak 35/hr); non-interactive automated SSH loop signature."
+          "harness": "33 Slurm jobs, 86 SSH sessions (peak 38/hr); non-interactive automated SSH loop signature."
         }
       }
     },
