@@ -13,6 +13,11 @@ import os
 import sys
 from pathlib import Path
 
+import math
+import os
+import struct
+from collections import OrderedDict
+
 import numpy as np
 
 _HERE = Path(__file__).resolve().parent
@@ -32,6 +37,9 @@ except OSError as exc:  # not built yet, or built for another machine
 
 _warned = False
 
+# Capability flags discovered lazily at run time (never at import).
+_COMPILE_STATE = 0  # 0 unknown, 1 ok, -1 disabled
+_CUDA_OK = None     # None unknown, True/False once probed
 
 def _solve_numpy(P, M, grid, coords, steps, dt):
     """Self-contained NumPy path (identical math to legacy_sim.py, vectorised)."""
@@ -40,15 +48,27 @@ def _solve_numpy(P, M, grid, coords, steps, dt):
     grid = np.asarray(grid, dtype=np.float64)
     coords = np.asarray(coords, dtype=np.int64)
 
-    N, D = P.shape
-    H, W = grid.shape
 
-    S = (P @ M) @ P.T / np.sqrt(float(D))
-    S = S - S.max(axis=1, keepdims=True)
-    eS = np.exp(S)
-    A = eS / eS.sum(axis=1, keepdims=True)
-    U = A @ P
-    energy = np.sum(U * U, axis=1)
+def _capture_graph(inbuf, dt_t, steps):
+    """Capture the whole `steps` loop as one CUDA graph; returns (graph, out)."""
+    step_fn = _step_fused_c if _COMPILE_STATE == 1 else _step_eager
+    if step_fn is _step_fused_c:
+        arg = dt_t
+    else:
+        arg = float(dt_t.item())
+    side = torch.cuda.Stream()
+    side.wait_stream(torch.cuda.current_stream())
+    with torch.cuda.stream(side):
+        b = inbuf
+        for _ in range(min(steps, 2)):   # warmup: makes Inductor kernels + allocations
+            b = step_fn(b, arg)
+    torch.cuda.current_stream().wait_stream(side)
+    g = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(g):
+        b = inbuf
+        for _ in range(steps):
+            b = step_fn(b, arg)
+    return g, b
 
     idx = coords[:, 0] * W + coords[:, 1]
     cur = grid + np.bincount(idx, weights=energy, minlength=H * W).reshape(H, W)
