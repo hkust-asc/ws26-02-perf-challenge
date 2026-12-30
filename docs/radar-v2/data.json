@@ -1,7 +1,7 @@
 {
   "schema_version": "2.0",
-  "generated_at_utc": "2026-12-30T17:05:15.873574+00:00",
-  "source_generated_at_utc": "2026-12-30T17:05:11.831178+00:00",
+  "generated_at_utc": "2026-12-30T17:57:16.230203+00:00",
+  "source_generated_at_utc": "2026-12-30T17:57:11.828064+00:00",
   "axes": [
     {
       "key": "perf",
@@ -294,11 +294,11 @@
         "archetype": "Frontier Architect",
         "archetype_zh": "前沿架構師",
         "cluster_telemetry": {
-          "jobs_tot": 209,
-          "ssh_tot": 748,
+          "jobs_tot": 211,
+          "ssh_tot": 811,
           "ssh_peak_hr": 116,
-          "gpu_min": 638.6,
-          "short60_pct": 64.6
+          "gpu_min": 742.6,
+          "short60_pct": 64.0
         },
         "scores_v2": {
           "perf": 9.2,
@@ -308,20 +308,20 @@
           "independence": 9.6,
           "efficiency": 7.6,
           "redteam": 9.1,
-          "harness": 7.3
+          "harness": 7.4
         },
-        "avg_v2": 8.67,
+        "avg_v2": 8.69,
         "tech_avg": 8.95,
-        "agentic_avg": 8.4,
+        "agentic_avg": 8.43,
         "evidence_v2": {
           "perf": "Official 3-regime median 14.68 ms (3,017.8× vs 44.3 s CPU on V100).",
           "hw_sys": "custom sm_70 CUDA (4 native files), OpenMP, AVX2/SIMD, Tensor Core FP16, CUDA Graph, PCIe host codec, async overlap, diffusion 6.06ms.",
           "algo_num": "Split-FP16 FlashAttention with LP error-bound certification, temporal-blocked stencil, CUDA Graph, and 24-bit fixed-point host packing.",
           "resilience": "Passes hidden suite with formal LP-backed fallback thresholds; 7,472 LOC with worst_rel=2.61 on near-zero cells.",
           "independence": "Original split-FP16 + 24-bit host-cast architecture with documented bottleneck analysis.",
-          "efficiency": "3,018x vs CPU in 209 jobs (638.6 GPU-min, 65% <60s jobs).",
+          "efficiency": "3,018x vs CPU in 211 jobs (742.6 GPU-min, 64% <60s jobs).",
           "redteam": "edge86 adversarial test suite paired with linear-programming error-bound proof.",
-          "harness": "209 Slurm jobs, 748 SSH sessions (peak 116/hr); hybrid scripted + interactive loop."
+          "harness": "211 Slurm jobs, 811 SSH sessions (peak 116/hr); hybrid scripted + interactive loop."
         }
       }
     },
