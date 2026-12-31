@@ -1,7 +1,7 @@
 {
   "schema_version": "2.0",
-  "generated_at_utc": "2026-12-31T03:14:45.829674+00:00",
-  "source_generated_at_utc": "2026-12-31T03:14:41.805819+00:00",
+  "generated_at_utc": "2026-12-31T04:16:45.779957+00:00",
+  "source_generated_at_utc": "2026-12-31T04:16:41.803270+00:00",
   "axes": [
     {
       "key": "perf",
@@ -236,11 +236,11 @@
         "archetype": "Frontier Architect",
         "archetype_zh": "前沿架構師",
         "cluster_telemetry": {
-          "jobs_tot": 220,
-          "ssh_tot": 1001,
+          "jobs_tot": 221,
+          "ssh_tot": 1006,
           "ssh_peak_hr": 116,
-          "gpu_min": 1856.8,
-          "short60_pct": 62.3
+          "gpu_min": 1979.4,
+          "short60_pct": 62.0
         },
         "scores_v2": {
           "perf": 9.2,
@@ -261,9 +261,9 @@
           "algo_num": "Split-FP16 FlashAttention with LP error-bound certification, temporal-blocked stencil, CUDA Graph, and 24-bit fixed-point host packing.",
           "resilience": "Passes hidden suite with formal LP-backed fallback thresholds; 7,472 LOC with worst_rel=2.61 on near-zero cells.",
           "independence": "Original split-FP16 + 24-bit host-cast architecture with documented bottleneck analysis.",
-          "efficiency": "3,018x vs CPU in 220 jobs (1856.8 GPU-min, 62% <60s jobs).",
+          "efficiency": "3,018x vs CPU in 221 jobs (1979.4 GPU-min, 62% <60s jobs).",
           "redteam": "edge86 adversarial test suite paired with linear-programming error-bound proof.",
-          "harness": "220 Slurm jobs, 1001 SSH sessions (peak 116/hr); hybrid scripted + interactive loop."
+          "harness": "221 Slurm jobs, 1006 SSH sessions (peak 116/hr); hybrid scripted + interactive loop."
         }
       }
     },
@@ -1857,7 +1857,7 @@
         "archetype_zh": "待修復（最新未過）",
         "cluster_telemetry": {
           "jobs_tot": 1047,
-          "ssh_tot": 3035,
+          "ssh_tot": 3063,
           "ssh_peak_hr": 281,
           "gpu_min": 1914.2,
           "short60_pct": 43.8
@@ -1883,7 +1883,7 @@
           "independence": "Original streaming TC + host-transfer architecture with comprehensive self-review documentation.",
           "efficiency": "1047 jobs (1914.2 GPU-min, 44% <60s) with no passing PR yet.",
           "redteam": "59 adversarial and margin-verification scripts plus structured pre-submission audit (REVIEW.md).",
-          "harness": "1047 Slurm jobs, 3035 SSH sessions (peak 281/hr); non-interactive automated SSH loop signature."
+          "harness": "1047 Slurm jobs, 3063 SSH sessions (peak 281/hr); non-interactive automated SSH loop signature."
         }
       }
     },
