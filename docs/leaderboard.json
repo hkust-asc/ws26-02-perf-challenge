@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-31T08:38:26.028684+00:00",
+  "updated": "2026-12-31T08:39:34.843489+00:00",
   "entries": [
     {
       "handle": "wylited",
@@ -272,6 +272,31 @@
       ]
     },
     {
+      "handle": "Noky-workplace",
+      "sha": "a419e1b6d0d79839e435e7ef289d1df3469bad9a",
+      "pr": 38,
+      "ms": 42.164412999999996,
+      "device": "GPU",
+      "stack": "CUDA sm_70",
+      "regimes": {
+        "attention": 13.536812,
+        "diffusion": 13.769542,
+        "hotspot": 14.84777
+      },
+      "history": [
+        {
+          "ms": 94.91193899999999,
+          "sha": "cdeec31d75a08437daf2b14660ed4c1df539ed3d",
+          "at": "2026-12-28T07:12:12.792362+00:00"
+        },
+        {
+          "ms": 42.164412999999996,
+          "sha": "a419e1b6d0d79839e435e7ef289d1df3469bad9a",
+          "at": "2026-12-31T08:39:33.667284+00:00"
+        }
+      ]
+    },
+    {
       "handle": "VCRedRain",
       "sha": "fc36ed4a708acac6fb1afef97422b029c8791f43",
       "pr": 5,
@@ -428,26 +453,6 @@
           "ms": 71.138923,
           "sha": "ddccb772611c2a0cb3ee106171c9e62521e7a2c4",
           "at": "2026-12-25T19:46:39.310381+00:00"
-        }
-      ]
-    },
-    {
-      "handle": "Noky-workplace",
-      "sha": "cdeec31d75a08437daf2b14660ed4c1df539ed3d",
-      "pr": 38,
-      "ms": 94.91193899999999,
-      "device": "GPU",
-      "stack": "CUDA sm_70",
-      "regimes": {
-        "attention": 19.888021,
-        "diffusion": 42.461139,
-        "hotspot": 32.042668
-      },
-      "history": [
-        {
-          "ms": 94.91193899999999,
-          "sha": "cdeec31d75a08437daf2b14660ed4c1df539ed3d",
-          "at": "2026-12-28T07:12:12.792362+00:00"
         }
       ]
     },
