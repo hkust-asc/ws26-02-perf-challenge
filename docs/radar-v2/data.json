@@ -1,7 +1,7 @@
 {
   "schema_version": "2.0",
-  "generated_at_utc": "2026-12-31T01:41:55.709966+00:00",
-  "source_generated_at_utc": "2026-12-31T01:41:51.829203+00:00",
+  "generated_at_utc": "2026-12-31T02:43:45.786808+00:00",
+  "source_generated_at_utc": "2026-12-31T02:43:41.815046+00:00",
   "axes": [
     {
       "key": "perf",
@@ -295,9 +295,9 @@
         "archetype_zh": "前沿架構師",
         "cluster_telemetry": {
           "jobs_tot": 217,
-          "ssh_tot": 948,
+          "ssh_tot": 978,
           "ssh_peak_hr": 116,
-          "gpu_min": 1671.9,
+          "gpu_min": 1795.5,
           "short60_pct": 62.7
         },
         "scores_v2": {
@@ -319,9 +319,9 @@
           "algo_num": "Split-FP16 FlashAttention with LP error-bound certification, temporal-blocked stencil, CUDA Graph, and 24-bit fixed-point host packing.",
           "resilience": "Passes hidden suite with formal LP-backed fallback thresholds; 7,472 LOC with worst_rel=2.61 on near-zero cells.",
           "independence": "Original split-FP16 + 24-bit host-cast architecture with documented bottleneck analysis.",
-          "efficiency": "3,018x vs CPU in 217 jobs (1671.9 GPU-min, 63% <60s jobs).",
+          "efficiency": "3,018x vs CPU in 217 jobs (1795.5 GPU-min, 63% <60s jobs).",
           "redteam": "edge86 adversarial test suite paired with linear-programming error-bound proof.",
-          "harness": "217 Slurm jobs, 948 SSH sessions (peak 116/hr); hybrid scripted + interactive loop."
+          "harness": "217 Slurm jobs, 978 SSH sessions (peak 116/hr); hybrid scripted + interactive loop."
         }
       }
     },
