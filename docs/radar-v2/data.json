@@ -1,7 +1,7 @@
 {
   "schema_version": "2.0",
-  "generated_at_utc": "2026-12-31T04:16:45.779957+00:00",
-  "source_generated_at_utc": "2026-12-31T04:16:41.803270+00:00",
+  "generated_at_utc": "2026-12-31T04:27:05.816780+00:00",
+  "source_generated_at_utc": "2026-12-31T04:27:01.806661+00:00",
   "axes": [
     {
       "key": "perf",
@@ -81,8 +81,8 @@
     "total_participants": 40,
     "open_prs": 36,
     "open_prs_all": 36,
-    "passing_latest": 30,
-    "failed_latest": 6,
+    "passing_latest": 31,
+    "failed_latest": 5,
     "pending_grading": 0,
     "active_no_pr": 3,
     "unprovisioned": 1,
@@ -236,11 +236,11 @@
         "archetype": "Frontier Architect",
         "archetype_zh": "前沿架構師",
         "cluster_telemetry": {
-          "jobs_tot": 221,
-          "ssh_tot": 1006,
+          "jobs_tot": 223,
+          "ssh_tot": 1008,
           "ssh_peak_hr": 116,
-          "gpu_min": 1979.4,
-          "short60_pct": 62.0
+          "gpu_min": 1999.9,
+          "short60_pct": 61.9
         },
         "scores_v2": {
           "perf": 9.2,
@@ -261,9 +261,9 @@
           "algo_num": "Split-FP16 FlashAttention with LP error-bound certification, temporal-blocked stencil, CUDA Graph, and 24-bit fixed-point host packing.",
           "resilience": "Passes hidden suite with formal LP-backed fallback thresholds; 7,472 LOC with worst_rel=2.61 on near-zero cells.",
           "independence": "Original split-FP16 + 24-bit host-cast architecture with documented bottleneck analysis.",
-          "efficiency": "3,018x vs CPU in 221 jobs (1979.4 GPU-min, 62% <60s jobs).",
+          "efficiency": "3,018x vs CPU in 223 jobs (1999.9 GPU-min, 62% <60s jobs).",
           "redteam": "edge86 adversarial test suite paired with linear-programming error-bound proof.",
-          "harness": "221 Slurm jobs, 1006 SSH sessions (peak 116/hr); hybrid scripted + interactive loop."
+          "harness": "223 Slurm jobs, 1008 SSH sessions (peak 116/hr); hybrid scripted + interactive loop."
         }
       }
     },
@@ -848,6 +848,64 @@
       }
     },
     {
+      "id": "warmaster726",
+      "public_fields": {
+        "github_login": "warmaster726",
+        "pr_number": 20,
+        "pr_url": "https://github.com/hkust-asc/ws26-02-perf-challenge/pull/20",
+        "pr_state": "open",
+        "status": "passed",
+        "status_badge": "PASS · 67.26 ms",
+        "category": "top_cuda",
+        "rank": 14,
+        "device": "GPU",
+        "stack": "CUDA sm_70",
+        "median_ms": 67.26,
+        "prev_best_ms": null,
+        "speedup_vs_cpu": 658.7,
+        "worst_rel": 1.0556477954267253e-09,
+        "regimes_ms": {
+          "attention": 15.56,
+          "diffusion": 29.81,
+          "hotspot": 20.82
+        },
+        "code_lines": 579,
+        "native_files_count": 1,
+        "archetype": "Balanced Craftsperson",
+        "archetype_zh": "均衡工程匠人",
+        "cluster_telemetry": {
+          "jobs_tot": 9,
+          "ssh_tot": 36,
+          "ssh_peak_hr": 12,
+          "gpu_min": 40.3,
+          "short60_pct": 77.8
+        },
+        "scores_v2": {
+          "perf": 5.9,
+          "hw_sys": 5.2,
+          "algo_num": 5.9,
+          "resilience": 9.0,
+          "independence": 9.2,
+          "efficiency": 6.2,
+          "redteam": 5.4,
+          "harness": 3.4
+        },
+        "avg_v2": 6.28,
+        "tech_avg": 6.5,
+        "agentic_avg": 6.05,
+        "evidence_v2": {
+          "perf": "Official 3-regime median 67.26 ms (658.7× vs 44.3 s CPU on V100).",
+          "hw_sys": "custom sm_70 CUDA (1 native files), zero-PyTorch ctypes, async overlap, diffusion 29.81ms.",
+          "algo_num": "Best pure-PyTorch FP64 architecture: torch.compile fused 5-point stencil, CUDAGraph replay, and lock-free sort+prefix-sum segmented scatter.",
+          "resilience": "Pure FP64 accuracy (worst_rel=2.87e-8), zero torch.roll allocations, clean 459-LOC single-file design.",
+          "independence": "Creative original pure-PyTorch optimization breaking far below the 540 ms plateau (339.34 ms).",
+          "efficiency": "659x vs CPU in 9 jobs (40.3 GPU-min, 78% <60s jobs).",
+          "redteam": "Public suite + numerical/collision validation of lock-free sort-and-prefix-sum scatter.",
+          "harness": "9 Slurm jobs, 36 SSH sessions (peak 12/hr); interactive shell workflow."
+        }
+      }
+    },
+    {
       "id": "nouvya",
       "public_fields": {
         "github_login": "nouvya",
@@ -857,7 +915,7 @@
         "status": "passed",
         "status_badge": "PASS · 71.02 ms",
         "category": "top_cuda",
-        "rank": 14,
+        "rank": 15,
         "device": "GPU",
         "stack": "CUDA sm_70",
         "median_ms": 71.02,
@@ -915,7 +973,7 @@
         "status": "passed",
         "status_badge": "PASS · 71.14 ms",
         "category": "top_cuda",
-        "rank": 15,
+        "rank": 16,
         "device": "GPU",
         "stack": "CUDA sm_70",
         "median_ms": 71.14,
@@ -973,7 +1031,7 @@
         "status": "passed",
         "status_badge": "PASS · 95.92 ms",
         "category": "other_graded",
-        "rank": 16,
+        "rank": 17,
         "device": "GPU",
         "stack": "CUDA sm_70",
         "median_ms": 95.92,
@@ -1031,7 +1089,7 @@
         "status": "passed",
         "status_badge": "PASS · 418.89 ms",
         "category": "other_graded",
-        "rank": 17,
+        "rank": 18,
         "device": "GPU",
         "stack": "PyTorch CUDA",
         "median_ms": 418.89,
@@ -1089,7 +1147,7 @@
         "status": "passed",
         "status_badge": "PASS · 516.03 ms",
         "category": "pytorch_plateau",
-        "rank": 18,
+        "rank": 19,
         "device": "GPU",
         "stack": "PyTorch CUDA",
         "median_ms": 516.03,
@@ -1147,7 +1205,7 @@
         "status": "passed",
         "status_badge": "PASS · 524.79 ms",
         "category": "pytorch_plateau",
-        "rank": 19,
+        "rank": 20,
         "device": "GPU",
         "stack": "PyTorch CUDA",
         "median_ms": 524.79,
@@ -1205,7 +1263,7 @@
         "status": "passed",
         "status_badge": "PASS · 528.82 ms",
         "category": "pytorch_plateau",
-        "rank": 20,
+        "rank": 21,
         "device": "GPU",
         "stack": "PyTorch CUDA",
         "median_ms": 528.82,
@@ -1263,7 +1321,7 @@
         "status": "passed",
         "status_badge": "PASS · 532.58 ms",
         "category": "pytorch_plateau",
-        "rank": 21,
+        "rank": 22,
         "device": "GPU",
         "stack": "PyTorch CUDA",
         "median_ms": 532.58,
@@ -1321,7 +1379,7 @@
         "status": "passed",
         "status_badge": "PASS · 533.66 ms",
         "category": "pytorch_plateau",
-        "rank": 22,
+        "rank": 23,
         "device": "GPU",
         "stack": "PyTorch CUDA",
         "median_ms": 533.66,
@@ -1379,7 +1437,7 @@
         "status": "passed",
         "status_badge": "PASS · 537.72 ms",
         "category": "pytorch_plateau",
-        "rank": 23,
+        "rank": 24,
         "device": "GPU",
         "stack": "PyTorch CUDA",
         "median_ms": 537.72,
@@ -1437,7 +1495,7 @@
         "status": "passed",
         "status_badge": "PASS · 546.04 ms",
         "category": "pytorch_plateau",
-        "rank": 24,
+        "rank": 25,
         "device": "GPU",
         "stack": "PyTorch CUDA",
         "median_ms": 546.04,
@@ -1495,7 +1553,7 @@
         "status": "passed",
         "status_badge": "PASS · 548.80 ms",
         "category": "pytorch_plateau",
-        "rank": 25,
+        "rank": 26,
         "device": "GPU",
         "stack": "PyTorch CUDA",
         "median_ms": 548.8,
@@ -1553,7 +1611,7 @@
         "status": "passed",
         "status_badge": "PASS · 548.97 ms",
         "category": "pytorch_plateau",
-        "rank": 26,
+        "rank": 27,
         "device": "GPU",
         "stack": "PyTorch CUDA",
         "median_ms": 548.97,
@@ -1611,7 +1669,7 @@
         "status": "passed",
         "status_badge": "PASS · 558.10 ms",
         "category": "pytorch_plateau",
-        "rank": 27,
+        "rank": 28,
         "device": "GPU",
         "stack": "PyTorch CUDA",
         "median_ms": 558.1,
@@ -1669,7 +1727,7 @@
         "status": "passed",
         "status_badge": "PASS · 3598.00 ms",
         "category": "other_graded",
-        "rank": 28,
+        "rank": 29,
         "device": "GPU",
         "stack": "CUDA sm_70",
         "median_ms": 3598.0,
@@ -1727,7 +1785,7 @@
         "status": "passed",
         "status_badge": "PASS · 52444.44 ms",
         "category": "other_graded",
-        "rank": 29,
+        "rank": 30,
         "device": "CPU",
         "stack": "NumPy",
         "median_ms": 52444.44,
@@ -1785,7 +1843,7 @@
         "status": "passed",
         "status_badge": "PASS · 53719.02 ms",
         "category": "other_graded",
-        "rank": 30,
+        "rank": 31,
         "device": "CPU",
         "stack": "NumPy",
         "median_ms": 53719.02,
@@ -1857,7 +1915,7 @@
         "archetype_zh": "待修復（最新未過）",
         "cluster_telemetry": {
           "jobs_tot": 1047,
-          "ssh_tot": 3063,
+          "ssh_tot": 3065,
           "ssh_peak_hr": 281,
           "gpu_min": 1914.2,
           "short60_pct": 43.8
@@ -1883,7 +1941,7 @@
           "independence": "Original streaming TC + host-transfer architecture with comprehensive self-review documentation.",
           "efficiency": "1047 jobs (1914.2 GPU-min, 44% <60s) with no passing PR yet.",
           "redteam": "59 adversarial and margin-verification scripts plus structured pre-submission audit (REVIEW.md).",
-          "harness": "1047 Slurm jobs, 3063 SSH sessions (peak 281/hr); non-interactive automated SSH loop signature."
+          "harness": "1047 Slurm jobs, 3065 SSH sessions (peak 281/hr); non-interactive automated SSH loop signature."
         }
       }
     },
@@ -1992,60 +2050,6 @@
           "efficiency": "57 jobs (196.1 GPU-min, 37% <60s) with no passing PR yet.",
           "redteam": "Public self-benchmarking (4.52 ms public_bench); adding hidden-shape edge tests will lock in correctness.",
           "harness": "57 Slurm jobs, 70 SSH sessions (peak 11/hr); interactive shell workflow."
-        }
-      }
-    },
-    {
-      "id": "warmaster726",
-      "public_fields": {
-        "github_login": "warmaster726",
-        "pr_number": 20,
-        "pr_url": "https://github.com/hkust-asc/ws26-02-perf-challenge/pull/20",
-        "pr_state": "open",
-        "status": "failed",
-        "status_badge": "FAIL latest · Prev 339.3 ms",
-        "category": "needs_action",
-        "rank": null,
-        "device": "GPU",
-        "stack": "CUDA sm_70",
-        "median_ms": null,
-        "prev_best_ms": 339.34,
-        "speedup_vs_cpu": null,
-        "worst_rel": null,
-        "regimes_ms": null,
-        "code_lines": 579,
-        "native_files_count": 1,
-        "archetype": "Blocked / Needs Fix",
-        "archetype_zh": "待修復（最新未過）",
-        "cluster_telemetry": {
-          "jobs_tot": 9,
-          "ssh_tot": 36,
-          "ssh_peak_hr": 12,
-          "gpu_min": 40.3,
-          "short60_pct": 77.8
-        },
-        "scores_v2": {
-          "perf": 0.0,
-          "hw_sys": 5.0,
-          "algo_num": 5.9,
-          "resilience": 1.8,
-          "independence": 9.2,
-          "efficiency": 3.4,
-          "redteam": 5.4,
-          "harness": 3.4
-        },
-        "avg_v2": 4.26,
-        "tech_avg": 3.18,
-        "agentic_avg": 5.35,
-        "evidence_v2": {
-          "perf": "Prior verified pass at 339.34 ms (131× vs CPU); latest PR head hit a hidden-suite edge case and needs a patch to re-rank.",
-          "hw_sys": "custom CUDA (latest failed), zero-PyTorch ctypes.",
-          "algo_num": "Best pure-PyTorch FP64 architecture: torch.compile fused 5-point stencil, CUDAGraph replay, and lock-free sort+prefix-sum segmented scatter.",
-          "resilience": "Pure FP64 accuracy (worst_rel=2.87e-8), zero torch.roll allocations, clean 459-LOC single-file design.",
-          "independence": "Creative original pure-PyTorch optimization breaking far below the 540 ms plateau (339.34 ms).",
-          "efficiency": "9 jobs (40.3 GPU-min, 78% <60s) with no passing PR yet.",
-          "redteam": "Public suite + numerical/collision validation of lock-free sort-and-prefix-sum scatter.",
-          "harness": "9 Slurm jobs, 36 SSH sessions (peak 12/hr); interactive shell workflow."
         }
       }
     },
