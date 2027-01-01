@@ -1,7 +1,7 @@
 {
   "schema_version": "2.0",
-  "generated_at_utc": "2026-12-31T22:35:35.752434+00:00",
-  "source_generated_at_utc": "2026-12-31T22:35:31.807051+00:00",
+  "generated_at_utc": "2027-01-01T05:09:45.790830+00:00",
+  "source_generated_at_utc": "2027-01-01T05:09:41.809928+00:00",
   "axes": [
     {
       "key": "perf",
@@ -295,7 +295,7 @@
         "archetype_zh": "前沿架構師",
         "cluster_telemetry": {
           "jobs_tot": 233,
-          "ssh_tot": 2809,
+          "ssh_tot": 2812,
           "ssh_peak_hr": 385,
           "gpu_min": 3067.1,
           "short60_pct": 59.7
@@ -321,7 +321,7 @@
           "independence": "Original split-FP16 + 24-bit host-cast architecture with documented bottleneck analysis.",
           "efficiency": "3,018x vs CPU in 233 jobs (3067.1 GPU-min, 60% <60s jobs).",
           "redteam": "edge86 adversarial test suite paired with linear-programming error-bound proof.",
-          "harness": "233 Slurm jobs, 2809 SSH sessions (peak 385/hr); hybrid scripted + interactive loop."
+          "harness": "233 Slurm jobs, 2812 SSH sessions (peak 385/hr); hybrid scripted + interactive loop."
         }
       }
     },
