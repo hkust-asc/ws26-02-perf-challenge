@@ -1,0 +1,3 @@
+python/3.12-sci
+gcc/13
+cuda/12.4
