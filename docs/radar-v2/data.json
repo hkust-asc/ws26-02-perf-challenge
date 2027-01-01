@@ -1,7 +1,7 @@
 {
   "schema_version": "2.0",
-  "generated_at_utc": "2027-01-01T20:57:36.186058+00:00",
-  "source_generated_at_utc": "2027-01-01T20:57:31.817915+00:00",
+  "generated_at_utc": "2027-01-01T21:59:16.093702+00:00",
+  "source_generated_at_utc": "2027-01-01T21:59:11.817678+00:00",
   "axes": [
     {
       "key": "perf",
@@ -294,11 +294,11 @@
         "archetype": "Frontier Architect",
         "archetype_zh": "前沿架構師",
         "cluster_telemetry": {
-          "jobs_tot": 288,
-          "ssh_tot": 6959,
-          "ssh_peak_hr": 509,
-          "gpu_min": 4054.5,
-          "short60_pct": 48.6
+          "jobs_tot": 290,
+          "ssh_tot": 7557,
+          "ssh_peak_hr": 567,
+          "gpu_min": 4116.1,
+          "short60_pct": 48.3
         },
         "scores_v2": {
           "perf": 9.2,
@@ -308,20 +308,20 @@
           "independence": 9.6,
           "efficiency": 6.8,
           "redteam": 9.1,
-          "harness": 8.8
+          "harness": 8.9
         },
-        "avg_v2": 8.76,
+        "avg_v2": 8.78,
         "tech_avg": 8.95,
-        "agentic_avg": 8.57,
+        "agentic_avg": 8.6,
         "evidence_v2": {
           "perf": "Official 3-regime median 14.68 ms (3,017.8× vs 44.3 s CPU on V100).",
           "hw_sys": "custom sm_70 CUDA (4 native files), OpenMP, AVX2/SIMD, Tensor Core FP16, CUDA Graph, PCIe host codec, async overlap, diffusion 6.06ms.",
           "algo_num": "Split-FP16 FlashAttention with LP error-bound certification, temporal-blocked stencil, CUDA Graph, and 24-bit fixed-point host packing.",
           "resilience": "Passes hidden suite with formal LP-backed fallback thresholds; 7,472 LOC with worst_rel=2.61 on near-zero cells.",
           "independence": "Original split-FP16 + 24-bit host-cast architecture with documented bottleneck analysis.",
-          "efficiency": "3,018x vs CPU in 288 jobs (4054.5 GPU-min, 49% <60s jobs).",
+          "efficiency": "3,018x vs CPU in 290 jobs (4116.1 GPU-min, 48% <60s jobs).",
           "redteam": "edge86 adversarial test suite paired with linear-programming error-bound proof.",
-          "harness": "288 Slurm jobs, 6959 SSH sessions (peak 509/hr); hybrid scripted + interactive loop."
+          "harness": "290 Slurm jobs, 7557 SSH sessions (peak 567/hr); hybrid scripted + interactive loop."
         }
       }
     },
